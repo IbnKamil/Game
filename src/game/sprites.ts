@@ -310,6 +310,25 @@ const UNIT_SPRITE_SRC: Record<UnitSpriteId, string> = {
   t90: '/t90-tank.png',
 };
 
+export function unitSpriteUrl(rank: UnitRank): string {
+  if (rank === 1) return UNIT_SPRITE_SRC.militia;
+  if (rank === 2) return UNIT_SPRITE_SRC.soldier;
+  if (rank === 3) return UNIT_SPRITE_SRC.specops;
+  return UNIT_SPRITE_SRC.t90;
+}
+
+export function guntruckSpriteUrl(): string {
+  return UNIT_SPRITE_SRC.guntruck;
+}
+
+export function buildingSpriteUrl(kind: BuildingKind): string {
+  return BUILDING_SPRITE_SRC[kind as BuildingSpriteId] ?? BUILDING_SPRITE_SRC.castle;
+}
+
+export function forestSpriteUrl(): string {
+  return TERRAIN_SPRITE_SRC.forest;
+}
+
 const BUILDING_SPRITE_SRC: Record<BuildingSpriteId, string> = {
   castle: '/castle.png',
   farm: '/farm.png',

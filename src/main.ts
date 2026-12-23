@@ -7,18 +7,28 @@ import './style.css';
 import { runAiTurn } from './game/ai';
 import { Game } from './game/Game';
 import { defaultMenuState, mountMenu } from './game/menu';
-import { Renderer } from './game/renderer';
+import { createMapRenderer } from './game/createMapRenderer';
+import type { MapRenderer } from './game/mapRenderer';
 import { preloadUnitSprites } from './game/sprites';
 import type { GameConfig, SelectionMode } from './game/types';
 import { cellKey } from './game/types';
 import { mountHud } from './game/ui';
+import {
+  BUILDING_INCOME_MOD,
+  DEFENSE_LABEL,
+  INCOME_PER_HEX,
+  RECRUIT_LABEL,
+  UNIT_LABEL,
+  houseRankFromKind,
+} from './game/constants';
+import { defenseStrength } from './game/economy';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const menuState = defaultMenuState();
 const hud = mountHud(app);
 
 let game: Game | null = null;
-let renderer: Renderer | null = null;
+let renderer: MapRenderer | null = null;
 let viewport: HTMLElement | null = null;
 let aiEpoch = 0;
 const aiTimers = new Set<number>();
@@ -35,7 +45,8 @@ function startGame(config: GameConfig): void {
   game.saveTurnCheckpoint();
   viewport = document.querySelector('#mapViewport');
   if (!viewport) return;
-  renderer = new Renderer(viewport);
+  renderer?.dispose?.();
+  renderer = createMapRenderer(viewport);
   bindViewport(viewport);
   renderer.centerOnMap(game);
   render();
@@ -48,8 +59,11 @@ function startGame(config: GameConfig): void {
 
 function backToMenu(): void {
   stopAi();
+  renderer?.dispose?.();
+  renderer = null;
   game = null;
   hud.setVisible(false);
+  hideHexTooltip();
   menu.show();
 }
 
@@ -164,12 +178,15 @@ hud.on({
 
 let bound = false;
 let panning = false;
+let orbiting = false;
 let panButton = -1;
 let panLastX = 0;
 let panLastY = 0;
 let panMoved = false;
 let overlayRaf = 0;
 let hudRaf = 0;
+let tooltipX = 0;
+let tooltipY = 0;
 
 function scheduleOverlay(): void {
   if (overlayRaf) return;
@@ -197,6 +214,17 @@ function bindViewport(vp: HTMLElement): void {
 
   vp.addEventListener('mousedown', (e) => {
     if (!game || !renderer || hud.shell.hidden) return;
+    const canOrbit = typeof renderer.orbitBy === 'function';
+    if (canOrbit && (e.button === 2 || e.button === 1) && !e.altKey) {
+      e.preventDefault();
+      orbiting = true;
+      panButton = e.button;
+      panMoved = false;
+      panLastX = e.clientX;
+      panLastY = e.clientY;
+      vp.style.cursor = 'grabbing';
+      return;
+    }
     if (e.button === 1 || e.button === 2 || (e.button === 0 && e.altKey)) {
       e.preventDefault();
       panning = true;
@@ -209,21 +237,27 @@ function bindViewport(vp: HTMLElement): void {
   });
 
   window.addEventListener('mousemove', (e) => {
-    if (!panning || !renderer) return;
+    if ((!panning && !orbiting) || !renderer) return;
     const dx = e.clientX - panLastX;
     const dy = e.clientY - panLastY;
     if (dx === 0 && dy === 0) return;
     panMoved = true;
-    renderer.panBy(dx, dy); // CSS only
+    if (orbiting) renderer.orbitBy?.(dx, dy);
+    else renderer.panBy(dx, dy);
     panLastX = e.clientX;
     panLastY = e.clientY;
   });
 
   window.addEventListener('mouseup', (e) => {
-    if (panning && e.button === panButton) {
+    if ((panning || orbiting) && e.button === panButton) {
+      const dragged = panMoved;
       panning = false;
+      orbiting = false;
       panButton = -1;
       if (viewport) viewport.style.cursor = 'crosshair';
+      // Right/middle drags do not emit click, so clear the flag here.
+      // Left-drag keeps panMoved so the following click is ignored.
+      if (e.button !== 0 || !dragged) panMoved = false;
     }
   });
 
@@ -238,7 +272,7 @@ function bindViewport(vp: HTMLElement): void {
       return;
     }
     if (e.altKey) return;
-    const rect = vp.getBoundingClientRect();
+    const rect = mapPointerRect(vp);
     const { q, r } = renderer.screenToHex(e.clientX - rect.left, e.clientY - rect.top);
     const key = cellKey(q, r);
     if (!game.cells[key]) game.clearSelection();
@@ -249,14 +283,17 @@ function bindViewport(vp: HTMLElement): void {
 
   vp.addEventListener('mousemove', (e) => {
     if (!game || !renderer || panning) return;
-    const rect = vp.getBoundingClientRect();
+    const rect = mapPointerRect(vp);
     const { q, r } = renderer.screenToHex(e.clientX - rect.left, e.clientY - rect.top);
     const key = cellKey(q, r);
     const next = game.cells[key] ? key : null;
+    tooltipX = e.clientX - rect.left;
+    tooltipY = e.clientY - rect.top;
     if (next !== game.ui.hoverKey) {
       game.ui.hoverKey = next;
       scheduleOverlay();
     }
+    updateHexTooltip(next);
   });
 
   vp.addEventListener(
@@ -264,9 +301,9 @@ function bindViewport(vp: HTMLElement): void {
     (e) => {
       if (!game || !renderer || hud.shell.hidden) return;
       e.preventDefault();
-      const rect = vp.getBoundingClientRect();
+      const rect = mapPointerRect(vp);
       const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-      renderer.zoomAt(e.clientX - rect.left, e.clientY - rect.top, factor); // CSS only
+      renderer.zoomAt(e.clientX - rect.left, e.clientY - rect.top, factor);
     },
     { passive: false },
   );
@@ -274,6 +311,7 @@ function bindViewport(vp: HTMLElement): void {
 
 window.addEventListener('resize', () => {
   if (!game || !renderer) return;
+  renderer.resize();
   renderer.centerOnMap(game);
   render();
 });
@@ -303,6 +341,18 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '-' || e.key === '_') {
     renderer?.zoomAt((viewport?.clientWidth ?? 0) / 2, (viewport?.clientHeight ?? 0) / 2, 1 / 1.1);
   }
+  if (e.key === 'Home') {
+    e.preventDefault();
+    if (game && renderer) {
+      if (renderer.resetView) renderer.resetView(game);
+      else renderer.centerOnMap(game);
+    }
+  }
+  const panStep = 42;
+  if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') renderer?.panBy(0, panStep);
+  if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') renderer?.panBy(0, -panStep);
+  if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') renderer?.panBy(panStep, 0);
+  if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') renderer?.panBy(-panStep, 0);
 
   // Building hotkeys (require selected own province — setBuildMode checks)
   if (game.currentPlayer().isHuman && !game.winnerId) {
@@ -324,5 +374,66 @@ window.addEventListener('keydown', (e) => {
     }
   }
 });
+
+function mapPointerRect(vp: HTMLElement): DOMRect {
+  const canvas = vp.querySelector('#mapCanvas3d');
+  return (canvas ?? vp).getBoundingClientRect();
+}
+
+function hideHexTooltip(): void {
+  const tip = document.querySelector('#hexTooltip') as HTMLElement | null;
+  if (tip) tip.hidden = true;
+}
+
+function updateHexTooltip(key: string | null): void {
+  const tip = document.querySelector('#hexTooltip') as HTMLElement | null;
+  if (!tip || !game || !key || !game.cells[key]) {
+    hideHexTooltip();
+    return;
+  }
+  const cell = game.cells[key]!;
+  const owner = game.players.find((p) => p.id === cell.owner);
+  const def =
+    cell.owner === 0
+      ? 0
+      : defenseStrength(game.cells, cell.q, cell.r, cell.owner, (a, b) => game!.isAlly(a, b));
+  const bits: string[] = [];
+  bits.push(owner ? owner.name : 'Нейтральная земля');
+  if (cell.building === 'castle') bits.push('Столица');
+  else if (cell.building === 'farm') bits.push('Ферма');
+  else if (cell.building === 'tower') bits.push(DEFENSE_LABEL.tower);
+  else if (cell.building === 'strongTower') bits.push(DEFENSE_LABEL.strongTower);
+  else if (cell.building) {
+    const rank = houseRankFromKind(cell.building);
+    if (rank) bits.push(RECRUIT_LABEL[rank]);
+  }
+  if (cell.tree) bits.push('Лес');
+  if (cell.unit) {
+    const uOwner = game.players.find((p) => p.id === cell.unit!.owner);
+    bits.push(`${UNIT_LABEL[cell.unit.rank]} ×${cell.unit.count ?? 1} · ${uOwner?.name ?? ''}`);
+  }
+  if (cell.owner !== 0) {
+    bits.push(`Защита ${def}`);
+    const hexIncome = cell.tree
+      ? 0
+      : INCOME_PER_HEX + (cell.building ? BUILDING_INCOME_MOD[cell.building] : 0);
+    bits.push(`Доход ${hexIncome}`);
+  }
+  tip.hidden = false;
+  tip.textContent = bits.join(' · ');
+  const pad = 14;
+  const vw = viewport?.clientWidth ?? 0;
+  const vh = viewport?.clientHeight ?? 0;
+  let left = tooltipX + pad;
+  let top = tooltipY + pad;
+  tip.style.left = '0px';
+  tip.style.top = '0px';
+  const tw = tip.offsetWidth;
+  const th = tip.offsetHeight;
+  if (left + tw > vw - 8) left = tooltipX - tw - pad;
+  if (top + th > vh - 8) top = tooltipY - th - pad;
+  tip.style.left = `${Math.max(8, left)}px`;
+  tip.style.top = `${Math.max(8, top)}px`;
+}
 
 menu.show();
