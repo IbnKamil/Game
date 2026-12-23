@@ -18,9 +18,12 @@
     "desktop:dist:linux": "npm run build && electron-builder --linux AppImage --publish never",
     "desktop:dist:win": "npm run build && electron-builder --win zip --publish never",
     "desktop:dist:mac": "npm run build && electron-builder --mac dmg --publish never",
-    "desktop:open": "npx --yes electron ."
+    "desktop:open": "npx --yes electron .",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.2",
     "@fontsource/outfit": "^5.2.8",
     "@fontsource/source-serif-4": "^5.2.9",
     "@types/three": "^0.188.0",
@@ -35,7 +38,7 @@
   },
   "build": {
     "appId": "com.ibnkamil.antiyoybarracks",
-    "productName": "Antiyoy Barracks",
+    "productName": "Дистрикт",
     "copyright": "Copyright © IbnKamil",
     "directories": {
       "output": "release",
@@ -74,6 +77,8 @@
     }
   },
   "dependencies": {
+    "@capacitor/android": "^8.7.2",
+    "@capacitor/core": "^8.7.2",
     "three": "^0.188.0"
   }
 }

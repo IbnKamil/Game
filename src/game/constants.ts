@@ -136,6 +136,11 @@ export const AI_DIFFICULTY_PRESETS = [
     label: 'Эксперт',
     hint: 'Стратегический ИИ: фазы, фокус цели, поиск ходов; фермы +2🪙',
   },
+  {
+    id: 'model',
+    label: 'Модель',
+    hint: 'Самый сложный: нейросеть по API-ключу, фермы +2🪙',
+  },
 ] as const;
 
 export type AiDifficultyId = (typeof AI_DIFFICULTY_PRESETS)[number]['id'];

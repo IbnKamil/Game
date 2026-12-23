@@ -12,15 +12,25 @@ import { hexElevation } from './topo';
 export type { ConcreteMapShape } from './mapShapes';
 export { MAP_SHAPE_PRESETS, resolveMapShape } from './mapShapes';
 
+export type Rng = (() => number) & {
+  state: () => number;
+  setState: (value: number) => void;
+};
+
 /** Simple seeded PRNG (mulberry32). */
-export function createRng(seed: number): () => number {
+export function createRng(seed: number): Rng {
   let t = seed >>> 0;
-  return () => {
+  const rng = (() => {
     t += 0x6d2b79f5;
     let r = Math.imul(t ^ (t >>> 15), 1 | t);
     r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
     return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  }) as Rng;
+  rng.state = () => t;
+  rng.setState = (value: number) => {
+    t = value >>> 0;
   };
+  return rng;
 }
 
 export function generateMap(config: GameConfig): {

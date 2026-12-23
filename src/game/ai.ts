@@ -110,6 +110,21 @@ const PROFILES: Record<AiDifficulty, AiProfile> = {
     focusHuman: true,
     aidAllies: true,
   },
+  model: {
+    mistakeChance: 0,
+    skipMoveChance: 0,
+    buildPasses: 8,
+    reserveMoney: 0,
+    aggression: 1.65,
+    preferEconomy: 0.95,
+    maxMoves: 200,
+    alwaysMove: true,
+    expandFirst: true,
+    armyDensity: 0.95,
+    moveThreshold: -8,
+    focusHuman: true,
+    aidAllies: true,
+  },
 };
 
 /** Heuristic AI — batched province rebuilds to avoid UI freezes.
@@ -120,7 +135,7 @@ export function runAiTurn(game: Game, playerId: PlayerId): void {
   if (game.currentPlayer().isHuman) return;
 
   const difficulty = game.aiDifficultyFor(playerId) ?? 'normal';
-  if (difficulty === 'expert') {
+  if (difficulty === 'expert' || difficulty === 'model') {
     runStrategicAiTurn(game, playerId);
     return;
   }

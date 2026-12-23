@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Дистрикт</string>
+    <string name="title_activity_main">Дистрикт</string>
+    <string name="package_name">com.ibnkamil.antiyoybarracks</string>
+    <string name="custom_url_scheme">com.ibnkamil.antiyoybarracks</string>
+</resources>

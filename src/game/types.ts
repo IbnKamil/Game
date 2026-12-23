@@ -123,7 +123,7 @@ export type MapShapeId =
   | 'islands'
   | 'twin';
 
-export type AiDifficulty = 'easy' | 'normal' | 'hard' | 'expert';
+export type AiDifficulty = 'easy' | 'normal' | 'hard' | 'expert' | 'model';
 
 export interface GameSnapshot {
   cells: Record<string, HexCell>;
@@ -135,6 +135,19 @@ export interface GameSnapshot {
   nextUnitId: number;
   nextProvinceId: number;
   message: string;
+}
+
+export interface SavedMatchState {
+  snapshot: GameSnapshot;
+  rngState: number;
+  checkpoint: GameSnapshot | null;
+  ui: UiStateLike;
+}
+
+export interface UiStateLike {
+  selectedKey: string | null;
+  mode: SelectionMode;
+  hoverKey: string | null;
 }
 
 export function cellKey(q: number, r: number): string {
