@@ -1,4 +1,5 @@
 import type { Game } from './Game';
+import type { MapRenderer } from './mapRenderer';
 import { HEX_DIRS, hexToPixel, pixelToHex } from './hex';
 import { drawBuildingFigurine, drawForestFigurine, FOREST_HEX_FILL_SIZE, drawUnitFigurine } from './sprites';
 import { elevationBand, shadeRgbHex, topoWithOwner } from './topo';
@@ -26,7 +27,7 @@ for (let i = 0; i < 6; i++) {
  * Terrain canvas rebuilds only when terrainRevision changes.
  * Overlay canvas redraws for units / selection / hover.
  */
-export class Renderer {
+export class Renderer implements MapRenderer {
   viewport: HTMLElement;
   world: HTMLElement;
   terrain: HTMLCanvasElement;

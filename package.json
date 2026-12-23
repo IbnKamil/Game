@@ -23,6 +23,7 @@
   "devDependencies": {
     "@fontsource/outfit": "^5.2.8",
     "@fontsource/source-serif-4": "^5.2.9",
+    "@types/three": "^0.188.0",
     "concurrently": "^10.0.3",
     "cross-env": "^10.1.0",
     "electron": "^43.1.0",
@@ -71,5 +72,8 @@
       "category": "public.app-category.games",
       "artifactName": "${productName}-${version}.${ext}"
     }
+  },
+  "dependencies": {
+    "three": "^0.188.0"
   }
 }

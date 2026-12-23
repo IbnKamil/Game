@@ -176,6 +176,10 @@ button.wide {
   will-change: transform;
 }
 
+.map-world[hidden] {
+  display: none !important;
+}
+
 #terrainCanvas,
 #overlayCanvas {
   position: absolute;
@@ -183,6 +187,29 @@ button.wide {
   top: 0;
   display: block;
   pointer-events: none;
+}
+
+#mapCanvas3d {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.hex-tooltip {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  max-width: 220px;
+  padding: 0.4rem 0.55rem;
+  border-radius: 8px;
+  background: rgba(8, 20, 26, 0.88);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
 
 .sidebar {

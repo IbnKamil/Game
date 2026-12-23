@@ -46,6 +46,7 @@ export function mountHud(root: HTMLElement): {
             <canvas id="terrainCanvas"></canvas>
             <canvas id="overlayCanvas"></canvas>
           </div>
+          <div class="hex-tooltip" id="hexTooltip" hidden></div>
         </div>
         <aside class="sidebar" id="sidebar"></aside>
       </div>
@@ -250,6 +251,7 @@ export function mountHud(root: HTMLElement): {
         <li>Союзники: одна команда в меню, ходьба по союзной земле.</li>
         <li>По своей/союзной территории ход до 2 клеток.</li>
         <li>Вызов только из зданий призыва.</li>
+        <li>Камера: ПКМ — вращение, СКМ/Alt — сдвиг, WASD — пан, Home — сброс.</li>
       </ul>
     `;
 

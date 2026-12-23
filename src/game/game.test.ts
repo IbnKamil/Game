@@ -4,6 +4,7 @@ import { HOUSE_COST, HOUSE_TRAIN_TURNS, UNIT_COST, EXPERT_AI_FARM_BONUS, default
 import { canCapture, calcIncome, defenseStrength, netIncome, spreadTrees } from './economy';
 import { Game } from './Game';
 import { hexNeighbors } from './hex';
+import { HEX_BASE_HEIGHT, hexToWorld, hexTopY, worldToHex } from './hex3d';
 import { menuToConfig, defaultMenuState, syncPlayers } from './menu';
 import { cellKey, type GameConfig, type Unit } from './types';
 
@@ -18,6 +19,23 @@ function makeGame(seed = 42): Game {
   };
   return new Game(config);
 }
+
+describe('Hex 3D helpers', () => {
+  it('maps axial hexes to world XZ and back', () => {
+    const a = hexToWorld(0, 0);
+    expect(a.x).toBeCloseTo(0);
+    expect(a.z).toBeCloseTo(0);
+    const b = hexToWorld(2, -1);
+    const back = worldToHex(b.x, b.z);
+    expect(back).toEqual({ q: 2, r: -1 });
+  });
+
+  it('raises tile tops with elevation', () => {
+    expect(hexTopY(0)).toBeCloseTo(HEX_BASE_HEIGHT);
+    expect(hexTopY(1)).toBeGreaterThan(hexTopY(0.2));
+    expect(hexTopY(0.5)).toBeGreaterThan(hexTopY(0));
+  });
+});
 
 describe('Game bootstrap', () => {
   it('creates map with players and castles', () => {
