@@ -47,10 +47,15 @@ export function mountHud(root: HTMLElement): {
             <canvas id="overlayCanvas"></canvas>
           </div>
           <div class="hex-tooltip" id="hexTooltip" hidden></div>
+          <div class="cam-controls" aria-label="Камера">
+            <button type="button" data-act="zoom-in" title="Приблизить">+</button>
+            <button type="button" data-act="zoom-out" title="Отдалить">−</button>
+            <button type="button" data-act="reset-cam" title="Сбросить вид">⌂</button>
+          </div>
+          <div class="toast" id="toast" hidden></div>
         </div>
         <aside class="sidebar" id="sidebar"></aside>
       </div>
-      <div class="toast" id="toast" hidden></div>
       <div class="modal" id="winModal" hidden>
         <div class="modal-card">
           <h2 id="winTitle">Победа</h2>
@@ -78,6 +83,9 @@ export function mountHud(root: HTMLElement): {
     if (act === 'end') handlers.endTurn?.();
     if (act === 'undo') handlers.undo?.();
     if (act === 'menu') handlers.menu?.();
+    if (act === 'zoom-in') handlers.zoomIn?.();
+    if (act === 'zoom-out') handlers.zoomOut?.();
+    if (act === 'reset-cam') handlers.resetCam?.();
     if (act === 'summon') handlers.summon?.();
     if (act === 'close-summon') handlers.closeSummon?.();
     if (act.startsWith('build:')) handlers.build?.(act.slice(6) as SelectionMode);
@@ -251,7 +259,8 @@ export function mountHud(root: HTMLElement): {
         <li>Союзники: одна команда в меню, ходьба по союзной земле.</li>
         <li>По своей/союзной территории ход до 2 клеток.</li>
         <li>Вызов только из зданий призыва.</li>
-        <li>Камера: ПКМ — вращение, СКМ/Alt — сдвиг, WASD — пан, Home — сброс.</li>
+        <li>Камера: палец — сдвиг, два пальца — масштаб и вращение, кнопки +/−/⌂.</li>
+        <li>Мышь: ПКМ — вращение, СКМ/Alt — сдвиг, колесо — масштаб, WASD, Home.</li>
       </ul>
     `;
 
@@ -346,6 +355,9 @@ interface HudHandlers {
   endTurn?: () => void;
   undo?: () => void;
   menu?: () => void;
+  zoomIn?: () => void;
+  zoomOut?: () => void;
+  resetCam?: () => void;
   summon?: () => void;
   closeSummon?: () => void;
   build?: (mode: SelectionMode) => void;

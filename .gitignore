@@ -4,3 +4,13 @@ release
 .DS_Store
 *.local
 .git
+android/.gradle
+android/app/build
+android/build
+android/captures
+android/local.properties
+android/.idea
+*.apk
+*.aab
+*.keystore
+*.jks

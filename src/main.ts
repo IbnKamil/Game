@@ -148,6 +148,13 @@ hud.on({
     render();
   },
   menu: backToMenu,
+  zoomIn: () => zoomCamera(1.15),
+  zoomOut: () => zoomCamera(1 / 1.15),
+  resetCam: () => {
+    if (!game || !renderer) return;
+    if (renderer.resetView) renderer.resetView(game);
+    else renderer.centerOnMap(game);
+  },
   summon: () => {
     game?.summonFromHouse();
     render();
@@ -187,6 +194,43 @@ let overlayRaf = 0;
 let hudRaf = 0;
 let tooltipX = 0;
 let tooltipY = 0;
+let ignoreNextClick = false;
+let touchActive = false;
+let touchMoved = false;
+let touchStartX = 0;
+let touchStartY = 0;
+let pinchDist = 0;
+let pinchAngle = 0;
+let pinchMidX = 0;
+let pinchMidY = 0;
+const TAP_SLOP = 14;
+
+function zoomCamera(factor: number): void {
+  if (!renderer || !viewport) return;
+  renderer.zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, factor);
+}
+
+function selectAt(vp: HTMLElement, clientX: number, clientY: number): void {
+  if (!game || !renderer || !game.currentPlayer().isHuman || game.winnerId) return;
+  const rect = mapPointerRect(vp);
+  const { q, r } = renderer.screenToHex(clientX - rect.left, clientY - rect.top);
+  const key = cellKey(q, r);
+  if (!game.cells[key]) game.clearSelection();
+  else game.selectHex(key);
+  tooltipX = clientX - rect.left;
+  tooltipY = clientY - rect.top;
+  updateHexTooltip(game.cells[key] ? key : null);
+  paint();
+  scheduleHud();
+}
+
+function touchDistance(a: Touch, b: Touch): number {
+  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+}
+
+function touchAngle(a: Touch, b: Touch): number {
+  return Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX);
+}
 
 function scheduleOverlay(): void {
   if (overlayRaf) return;
@@ -266,20 +310,128 @@ function bindViewport(vp: HTMLElement): void {
   });
 
   vp.addEventListener('click', (e) => {
+    if (ignoreNextClick) {
+      ignoreNextClick = false;
+      return;
+    }
     if (!game || !renderer || !game.currentPlayer().isHuman || game.winnerId) return;
     if (panMoved) {
       panMoved = false;
       return;
     }
     if (e.altKey) return;
-    const rect = mapPointerRect(vp);
-    const { q, r } = renderer.screenToHex(e.clientX - rect.left, e.clientY - rect.top);
-    const key = cellKey(q, r);
-    if (!game.cells[key]) game.clearSelection();
-    else game.selectHex(key);
-    paint(); // terrain only if revision changed; overlay always
-    scheduleHud();
+    selectAt(vp, e.clientX, e.clientY);
   });
+
+  vp.addEventListener(
+    'touchstart',
+    (e) => {
+      if (!game || !renderer || hud.shell.hidden) return;
+      e.preventDefault();
+      touchActive = true;
+      ignoreNextClick = true;
+      if (e.touches.length === 1) {
+        const t = e.touches[0]!;
+        touchMoved = false;
+        touchStartX = t.clientX;
+        touchStartY = t.clientY;
+        panLastX = t.clientX;
+        panLastY = t.clientY;
+        pinchDist = 0;
+      } else if (e.touches.length >= 2) {
+        const a = e.touches[0]!;
+        const b = e.touches[1]!;
+        touchMoved = true;
+        pinchDist = touchDistance(a, b);
+        pinchAngle = touchAngle(a, b);
+        pinchMidX = (a.clientX + b.clientX) / 2;
+        pinchMidY = (a.clientY + b.clientY) / 2;
+      }
+    },
+    { passive: false },
+  );
+
+  vp.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!touchActive || !renderer || hud.shell.hidden) return;
+      e.preventDefault();
+      if (e.touches.length === 1 && pinchDist === 0) {
+        const t = e.touches[0]!;
+        const dx = t.clientX - panLastX;
+        const dy = t.clientY - panLastY;
+        if (Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY) > TAP_SLOP) {
+          touchMoved = true;
+        }
+        if (touchMoved && (dx !== 0 || dy !== 0)) {
+          renderer.panBy(dx, dy);
+          panLastX = t.clientX;
+          panLastY = t.clientY;
+          hideHexTooltip();
+        }
+        return;
+      }
+      if (e.touches.length >= 2) {
+        const a = e.touches[0]!;
+        const b = e.touches[1]!;
+        const dist = touchDistance(a, b);
+        const angle = touchAngle(a, b);
+        const midX = (a.clientX + b.clientX) / 2;
+        const midY = (a.clientY + b.clientY) / 2;
+        const rect = mapPointerRect(vp);
+        if (pinchDist > 8 && dist > 8) {
+          renderer.zoomAt(midX - rect.left, midY - rect.top, dist / pinchDist);
+        }
+        const dAngle = angle - pinchAngle;
+        const wrapped = Math.atan2(Math.sin(dAngle), Math.cos(dAngle));
+        if (renderer.orbitBy) {
+          renderer.orbitBy(-wrapped * 90, (midY - pinchMidY) * 0.85);
+        }
+        renderer.panBy(midX - pinchMidX, midY - pinchMidY);
+        pinchDist = dist;
+        pinchAngle = angle;
+        pinchMidX = midX;
+        pinchMidY = midY;
+        touchMoved = true;
+        hideHexTooltip();
+      }
+    },
+    { passive: false },
+  );
+
+  const endTouch = (e: TouchEvent) => {
+    if (!touchActive) return;
+    e.preventDefault();
+    if (e.touches.length >= 2) {
+      const a = e.touches[0]!;
+      const b = e.touches[1]!;
+      pinchDist = touchDistance(a, b);
+      pinchAngle = touchAngle(a, b);
+      pinchMidX = (a.clientX + b.clientX) / 2;
+      pinchMidY = (a.clientY + b.clientY) / 2;
+      return;
+    }
+    if (e.touches.length === 1) {
+      const t = e.touches[0]!;
+      panLastX = t.clientX;
+      panLastY = t.clientY;
+      pinchDist = 0;
+      touchMoved = true;
+      return;
+    }
+    touchActive = false;
+    pinchDist = 0;
+    if (!touchMoved) {
+      const t = e.changedTouches[0];
+      if (t) selectAt(vp, t.clientX, t.clientY);
+    }
+    window.setTimeout(() => {
+      ignoreNextClick = false;
+    }, 400);
+  };
+
+  vp.addEventListener('touchend', endTouch, { passive: false });
+  vp.addEventListener('touchcancel', endTouch, { passive: false });
 
   vp.addEventListener('mousemove', (e) => {
     if (!game || !renderer || panning) return;
