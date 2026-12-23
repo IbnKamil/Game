@@ -5,7 +5,9 @@ import '@fontsource/source-serif-4/600.css';
 import '@fontsource/source-serif-4/700.css';
 import './style.css';
 import { runAiTurn } from './game/ai';
+import { runModelTurn } from './game/aiModel';
 import { Game } from './game/Game';
+import { clearMatch, hasSavedMatch, loadMatch, saveMatch } from './game/save';
 import { defaultMenuState, mountMenu } from './game/menu';
 import { createMapRenderer } from './game/createMapRenderer';
 import type { MapRenderer } from './game/mapRenderer';
@@ -33,9 +35,17 @@ let viewport: HTMLElement | null = null;
 let aiEpoch = 0;
 const aiTimers = new Set<number>();
 
-const menu = mountMenu(app, menuState, (config) => {
-  startGame(config);
-});
+const menu = mountMenu(
+  app,
+  menuState,
+  (config) => {
+    startGame(config);
+  },
+  {
+    hasSave: () => hasSavedMatch(),
+    onContinue: () => resumeSavedGame(),
+  },
+);
 
 function startGame(config: GameConfig): void {
   stopAi();
@@ -43,6 +53,24 @@ function startGame(config: GameConfig): void {
   hud.setVisible(true);
   game = new Game(config);
   game.saveTurnCheckpoint();
+  openMatch();
+}
+
+function resumeSavedGame(): void {
+  const saved = loadMatch();
+  if (!saved) {
+    menu.show();
+    return;
+  }
+  stopAi();
+  menu.hide();
+  hud.setVisible(true);
+  game = new Game(saved.config, saved.state);
+  openMatch();
+}
+
+function openMatch(): void {
+  if (!game) return;
   viewport = document.querySelector('#mapViewport');
   if (!viewport) return;
   renderer?.dispose?.();
@@ -50,6 +78,7 @@ function startGame(config: GameConfig): void {
   bindViewport(viewport);
   renderer.centerOnMap(game);
   render();
+  persistMatch();
   preloadUnitSprites(() => {
     renderer?.invalidateMapCache();
     paint();
@@ -57,7 +86,21 @@ function startGame(config: GameConfig): void {
   scheduleAi();
 }
 
+function persistMatch(): void {
+  if (!game) return;
+  if (game.winnerId) {
+    clearMatch();
+    return;
+  }
+  try {
+    saveMatch(game.config, game.exportSave());
+  } catch (err) {
+    console.error('Match save failed', err);
+  }
+}
+
 function backToMenu(): void {
+  persistMatch();
   stopAi();
   renderer?.dispose?.();
   renderer = null;
@@ -80,6 +123,7 @@ function paintOverlay(): void {
 function render(): void {
   paint();
   if (game) hud.update(game);
+  persistMatch();
 }
 
 function stopAi(): void {
@@ -119,7 +163,12 @@ async function scheduleAi(): Promise<void> {
     if (game.currentPlayerId !== playerId) continue;
 
     try {
-      runAiTurn(game, playerId);
+      if (game.aiDifficultyFor(playerId) === 'model') {
+        hud.update(game);
+        await runModelTurn(game, playerId);
+      } else {
+        runAiTurn(game, playerId);
+      }
     } catch (err) {
       console.error('AI turn failed', err);
     }
@@ -276,7 +325,10 @@ function scheduleHud(): void {
   if (hudRaf) return;
   hudRaf = window.requestAnimationFrame(() => {
     hudRaf = 0;
-    if (game) hud.update(game);
+    if (game) {
+      hud.update(game);
+      persistMatch();
+    }
   });
 }
 
@@ -626,4 +678,15 @@ function updateHexTooltip(key: string | null): void {
   tip.style.top = `${Math.max(8, top)}px`;
 }
 
-menu.show();
+function persistOnHide(): void {
+  persistMatch();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') persistOnHide();
+});
+window.addEventListener('pagehide', persistOnHide);
+window.addEventListener('freeze', persistOnHide);
+
+if (hasSavedMatch()) resumeSavedGame();
+else menu.show();

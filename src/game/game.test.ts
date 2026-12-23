@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runAiTurn } from './ai';
+import { applyModelActions, parseModelActions } from './aiModel';
 import { HOUSE_COST, HOUSE_TRAIN_TURNS, UNIT_COST, EXPERT_AI_FARM_BONUS, defaultPlayerSetup } from './constants';
 import { canCapture, calcIncome, defenseStrength, netIncome, spreadTrees } from './economy';
 import { Game } from './Game';
@@ -127,18 +128,18 @@ describe('Start menu config', () => {
     syncPlayers(state);
     state.players[1].aiDifficulty = 'easy';
     state.players[2].aiDifficulty = 'hard';
-    state.players[3].aiDifficulty = 'expert';
+    state.players[3].aiDifficulty = 'model';
     const config = menuToConfig(state);
     expect(config.players[1].aiDifficulty).toBe('easy');
     expect(config.players[2].aiDifficulty).toBe('hard');
-    expect(config.players[3].aiDifficulty).toBe('expert');
+    expect(config.players[3].aiDifficulty).toBe('model');
     expect(config.players[0].aiDifficulty).toBeUndefined();
 
     const g = new Game(config);
     expect(g.aiDifficultyFor(1)).toBe(config.aiDifficulty); // human falls back to config
     expect(g.aiDifficultyFor(2)).toBe('easy');
     expect(g.aiDifficultyFor(3)).toBe('hard');
-    expect(g.aiDifficultyFor(4)).toBe('expert');
+    expect(g.aiDifficultyFor(4)).toBe('model');
   });
 
   it('has no global difficulty field in menu state', () => {
@@ -1234,5 +1235,46 @@ describe('Teams / alliances', () => {
     const winner = g.players.find((p) => p.id === g.winnerId)!;
     expect(winner.teamId).toBe(1);
     expect(g.message).toMatch(/команды 1/);
+  });
+});
+
+describe('Match save and model actions', () => {
+  it('restores a saved match including turn and money', () => {
+    const g = makeGame(77);
+    const prov = g.provinces.find((p) => p.owner === 1)!;
+    prov.money = 42;
+    g.turn = 5;
+    const saved = g.exportSave();
+    const restored = new Game(g.config, saved);
+    expect(restored.turn).toBe(5);
+    expect(restored.provinces.find((p) => p.owner === 1)?.money).toBe(42);
+    expect(Object.keys(restored.cells).length).toBe(Object.keys(g.cells).length);
+    expect(restored.rngState()).toBe(g.rngState());
+  });
+
+  it('applies only legal model actions', () => {
+    const g = makeGame(88);
+    g.currentPlayerId = 2;
+    g.players[1].isHuman = false;
+    const prov = g.provinces.find((p) => p.owner === 2)!;
+    prov.money = 80;
+    const slot = prov.hexes.find((h) => !g.cells[h].building && !g.cells[h].unit)!;
+    const applied = applyModelActions(g, 2, [
+      { type: 'build', hex: slot, building: 'buildHouse1' },
+      { type: 'build', hex: '999,999', building: 'buildHouse1' },
+      { type: 'move', from: slot, to: '999,999' },
+    ]);
+    expect(applied).toBe(1);
+    expect(g.cells[slot].building).toBe('house1');
+  });
+
+  it('parses model JSON actions', () => {
+    const actions = parseModelActions(
+      '```json\n{"actions":[{"type":"summon","hex":"1,2"},{"type":"move","from":"1,2","to":"1,3"}]}\n```',
+    );
+    expect(actions).toEqual([
+      { type: 'summon', hex: '1,2' },
+      { type: 'move', from: '1,2', to: '1,3' },
+    ]);
   });
 });

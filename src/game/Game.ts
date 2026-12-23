@@ -27,7 +27,7 @@ import {
 } from './economy';
 import { cloneCells, clonePlayers, cloneProvinces } from './clone';
 import { hexDistance, hexNeighbors } from './hex';
-import { createRng, generateMap } from './mapgen';
+import { createRng, generateMap, type Rng } from './mapgen';
 import { alliesOf, isAlly, isEnemy } from './teams';
 import {
   cellKey,
@@ -37,8 +37,10 @@ import {
   type GameSnapshot,
   type HexCell,
   type HouseRank,
+  type Player,
   type PlayerId,
   type Province,
+  type SavedMatchState,
   type SelectionMode,
   type UnitRank,
 } from './types';
@@ -50,17 +52,17 @@ export interface UiState {
 }
 
 export class Game {
-  cells: Record<string, HexCell>;
+  cells: Record<string, HexCell> = {};
   provinces: Province[] = [];
-  players;
-  currentPlayerId: PlayerId;
+  players: Player[] = [];
+  currentPlayerId: PlayerId = 1;
   turn = 1;
   winnerId: PlayerId | null = null;
   nextUnitId = 1;
   nextProvinceId = { value: 1 };
   message = '';
   ui: UiState = { selectedKey: null, mode: 'none', hoverKey: null };
-  private rng: () => number;
+  private rng: Rng;
   readonly config: GameConfig;
   private turnCheckpoint: GameSnapshot | null = null;
   private batchDepth = 0;
@@ -80,9 +82,16 @@ export class Game {
     this.unitsRevision += 1;
   }
 
-  constructor(config: GameConfig) {
+  constructor(config: GameConfig, saved?: SavedMatchState) {
     this.config = config;
     this.rng = createRng(config.seed + 99);
+    if (saved) {
+      this.restore(saved.snapshot);
+      this.rng.setState(saved.rngState);
+      this.turnCheckpoint = saved.checkpoint ? cloneSnapshot(saved.checkpoint) : null;
+      this.ui = { ...saved.ui, hoverKey: null };
+      return;
+    }
     const { cells, players } = generateMap(config);
     this.cells = cells;
     this.players = players;
@@ -90,6 +99,14 @@ export class Game {
     this.provinces = rebuildProvinces(this.cells, [], this.nextProvinceId);
     this.reindexProvinces();
     this.message = '';
+  }
+
+  rngState(): number {
+    return this.rng.state();
+  }
+
+  exportCheckpoint(): GameSnapshot | null {
+    return this.turnCheckpoint ? cloneSnapshot(this.turnCheckpoint) : null;
   }
 
   snapshot(): GameSnapshot {
@@ -134,15 +151,16 @@ export class Game {
   }
 
   restore(s: GameSnapshot): void {
-    this.cells = cloneCells(s.cells);
-    this.provinces = cloneProvinces(s.provinces);
-    this.players = clonePlayers(s.players);
-    this.currentPlayerId = s.currentPlayerId;
-    this.turn = s.turn;
-    this.winnerId = s.winnerId;
-    this.nextUnitId = s.nextUnitId;
-    this.nextProvinceId.value = s.nextProvinceId;
-    this.message = s.message;
+    const snap = cloneSnapshot(s);
+    this.cells = snap.cells;
+    this.provinces = snap.provinces;
+    this.players = snap.players;
+    this.currentPlayerId = snap.currentPlayerId;
+    this.turn = snap.turn;
+    this.winnerId = snap.winnerId;
+    this.nextUnitId = snap.nextUnitId;
+    this.nextProvinceId.value = snap.nextProvinceId;
+    this.message = snap.message;
     this.reindexProvinces();
     this.bumpTerrain();
     this.bumpUnits();
@@ -625,7 +643,8 @@ export class Game {
   farmBonusFor(ownerId: PlayerId): number {
     const p = this.players.find((x) => x.id === ownerId);
     if (!p || p.isHuman) return 0;
-    return this.aiDifficultyFor(ownerId) === 'expert' ? EXPERT_AI_FARM_BONUS : 0;
+    const difficulty = this.aiDifficultyFor(ownerId);
+    return difficulty === 'expert' || difficulty === 'model' ? EXPERT_AI_FARM_BONUS : 0;
   }
 
   beginPlayerTurn(playerId: PlayerId): void {
@@ -802,6 +821,15 @@ export class Game {
     return result;
   }
 
+  exportSave(): SavedMatchState {
+    return {
+      snapshot: this.snapshot(),
+      rngState: this.rng.state(),
+      checkpoint: this.exportCheckpoint(),
+      ui: { ...this.ui, hoverKey: null },
+    };
+  }
+
   getHouseTrainInfo(key: string): { rank: HouseRank; turnsLeft: number } | null {
     const cell = this.cells[key];
     if (!cell?.training || !isHouseBuilding(cell.building)) return null;
@@ -810,4 +838,18 @@ export class Game {
       turnsLeft: cell.training.turnsLeft,
     };
   }
+}
+
+function cloneSnapshot(s: GameSnapshot): GameSnapshot {
+  return {
+    cells: cloneCells(s.cells),
+    provinces: cloneProvinces(s.provinces),
+    players: clonePlayers(s.players),
+    currentPlayerId: s.currentPlayerId,
+    turn: s.turn,
+    winnerId: s.winnerId,
+    nextUnitId: s.nextUnitId,
+    nextProvinceId: s.nextProvinceId,
+    message: s.message,
+  };
 }

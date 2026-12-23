@@ -18,6 +18,12 @@ import {
 } from './constants';
 import { MAP_SHAPE_PRESETS } from './mapShapes';
 import { drawUnitFigurine, preloadUnitSprites } from './sprites';
+import {
+  DEFAULT_MODEL_SETTINGS,
+  MODEL_PRESETS,
+  loadModelSettings,
+  saveModelSettings,
+} from './settings';
 import type { AiDifficulty, GameConfig, MapShapeId, PlayerSetup } from './types';
 
 export interface MenuState {
@@ -98,10 +104,12 @@ export function mountMenu(
   root: HTMLElement,
   initial: MenuState,
   onStart: (config: GameConfig) => void,
+  options?: { onContinue?: () => void; hasSave?: () => boolean },
 ): { show: () => void; hide: () => void; getState: () => MenuState } {
   const state: MenuState = structuredClone(initial);
   syncPlayers(state);
-  let tab: 'home' | 'match' | 'nations' = 'home';
+  let tab: 'home' | 'match' | 'nations' | 'settings' = 'home';
+  let modelSettings = loadModelSettings();
 
   const el = document.createElement('div');
   el.className = 'menu-screen';
@@ -240,19 +248,29 @@ export function mountMenu(
           <p class="menu-lead">Война государств на гексагональной карте</p>
         </div>
         <div class="menu-home">
-          <button type="button" class="primary menu-start" data-act="start">Начать игру</button>
+          ${
+            options?.hasSave?.()
+              ? `<button type="button" class="primary menu-start" data-act="continue">Продолжить</button>`
+              : ''
+          }
+          <button type="button" class="${options?.hasSave?.() ? 'menu-home-btn' : 'primary menu-start'}" data-act="start">Начать игру</button>
           <button type="button" class="menu-home-btn" data-tab="match">Партия</button>
           <button type="button" class="menu-home-btn" data-tab="nations">Государства</button>
+          <button type="button" class="menu-home-btn" data-tab="settings">Настройки</button>
         </div>`
         : `
         <div class="menu-tabbar">
           <button type="button" data-tab="home">Назад</button>
-          <strong>${tab === 'match' ? 'Партия' : 'Государства'}</strong>
+          <strong>${tab === 'match' ? 'Партия' : tab === 'nations' ? 'Государства' : 'Настройки'}</strong>
         </div>
         <div class="menu-tab-body">
-          ${tab === 'match' ? matchTabHtml() : nationsTabHtml()}
+          ${tab === 'match' ? matchTabHtml() : tab === 'nations' ? nationsTabHtml() : settingsTabHtml()}
         </div>
-        <button type="button" class="primary menu-start" data-act="start">Начать игру</button>`;
+        ${
+          tab === 'settings'
+            ? `<button type="button" class="primary menu-start" data-act="save-settings">Сохранить</button>`
+            : `<button type="button" class="primary menu-start" data-act="start">Начать игру</button>`
+        }`;
 
     el.innerHTML = `<div class="menu-card ${tab === 'home' ? 'menu-card-home' : ''}">${body}</div>`;
 
@@ -261,6 +279,7 @@ export function mountMenu(
     el.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         persistNames();
+        persistSettingsFromForm();
         tab = (btn.dataset.tab as typeof tab) || 'home';
         render();
       });
@@ -343,13 +362,78 @@ export function mountMenu(
       });
     });
 
+    el.querySelector<HTMLSelectElement>('[data-setting="modelPreset"]')?.addEventListener('change', (e) => {
+      const value = (e.target as HTMLSelectElement).value;
+      const modelInput = el.querySelector<HTMLInputElement>('[data-setting="model"]');
+      if (value !== 'custom' && modelInput) modelInput.value = value;
+    });
+
     el.querySelector('[data-act="start"]')?.addEventListener('click', () => {
       el.querySelectorAll<HTMLInputElement>('[data-name]').forEach((input) => {
         const i = Number(input.dataset.name);
         state.players[i].name = input.value.trim() || DEFAULT_NATION_NAMES[i];
       });
+      persistSettingsFromForm();
       onStart(menuToConfig(state));
     });
+
+    el.querySelector('[data-act="continue"]')?.addEventListener('click', () => {
+      options?.onContinue?.();
+    });
+
+    el.querySelector('[data-act="save-settings"]')?.addEventListener('click', () => {
+      persistSettingsFromForm();
+      tab = 'home';
+      render();
+    });
+
+    const keyInput = el.querySelector<HTMLInputElement>('[data-setting="apiKey"]');
+    if (keyInput) keyInput.value = modelSettings.apiKey;
+  }
+
+  function settingsTabHtml(): string {
+    const preset = MODEL_PRESETS.includes(modelSettings.model as (typeof MODEL_PRESETS)[number])
+      ? modelSettings.model
+      : 'custom';
+    return `
+      <div class="settings-list">
+        <label class="settings-field">
+          <span>API-ключ</span>
+          <input type="password" data-setting="apiKey" autocomplete="off" spellcheck="false" placeholder="sk-..." />
+        </label>
+        <label class="settings-field">
+          <span>Модель</span>
+          <select data-setting="modelPreset">
+            ${MODEL_PRESETS.map(
+              (id) => `<option value="${id}" ${preset === id ? 'selected' : ''}>${id}</option>`,
+            ).join('')}
+            <option value="custom" ${preset === 'custom' ? 'selected' : ''}>Другая</option>
+          </select>
+        </label>
+        <label class="settings-field">
+          <span>Имя модели</span>
+          <input type="text" data-setting="model" maxlength="80" value="${escapeAttr(modelSettings.model)}" />
+        </label>
+        <label class="settings-field">
+          <span>Адрес API</span>
+          <input type="url" data-setting="baseUrl" value="${escapeAttr(modelSettings.baseUrl || DEFAULT_MODEL_SETTINGS.baseUrl)}" />
+        </label>
+        <p class="field-hint">Ключ хранится только на этом устройстве. Сложность «Модель» — самый сильный противник и ходит через выбранную модель.</p>
+      </div>`;
+  }
+
+  function persistSettingsFromForm(): void {
+    const key = el.querySelector<HTMLInputElement>('[data-setting="apiKey"]');
+    const model = el.querySelector<HTMLInputElement>('[data-setting="model"]');
+    const base = el.querySelector<HTMLInputElement>('[data-setting="baseUrl"]');
+    if (!key && !model && !base) return;
+    modelSettings = {
+      apiKey: key?.value ?? modelSettings.apiKey,
+      model: model?.value.trim() || modelSettings.model,
+      baseUrl: base?.value.trim() || modelSettings.baseUrl,
+    };
+    saveModelSettings(modelSettings);
+    modelSettings = loadModelSettings();
   }
 
   function show(): void {
