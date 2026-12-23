@@ -19,7 +19,6 @@ import {
   canCapture,
   defenseStrength,
   farmCost,
-  netIncome,
   provinceOfHex,
   provincesOfPlayer,
   rebuildProvinces,
@@ -247,6 +246,7 @@ export class Game {
   selectHex(key: string | null): void {
     if (this.winnerId || !this.currentPlayer().isHuman) return;
     if (!key || !this.cells[key]) {
+      if (this.ui.mode.startsWith('build')) return;
       this.clearSelection();
       return;
     }
@@ -298,11 +298,7 @@ export class Game {
     // Select own hex / province
     if (cell.owner === this.currentPlayerId) {
       this.ui = { selectedKey: key, mode: 'none', hoverKey: this.ui.hoverKey };
-      const prov = this.getProvince(key);
-      if (prov) {
-        const net = netIncome(this.cells, prov, this.farmBonusFor(prov.owner));
-        this.message = `Провинция: ${prov.money}🪙 (доход ${net >= 0 ? '+' : ''}${net}/ход)`;
-      }
+      this.message = '';
       return;
     }
 

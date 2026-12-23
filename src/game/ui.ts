@@ -1,4 +1,5 @@
 import {
+  FARM_BASE_COST,
   HOUSE_COST,
   RECRUIT_LABEL,
   STRONG_TOWER_COST,
@@ -11,7 +12,14 @@ import {
 } from './constants';
 import { calcIncome, calcUpkeep, farmCost, netIncome } from './economy';
 import type { Game } from './Game';
-import type { SelectionMode } from './types';
+import type { SelectionMode, UnitRank } from './types';
+
+const UNIT_ICON: Record<UnitRank, string> = {
+  1: '/militia.png',
+  2: '/soldier.png',
+  3: '/specops.png',
+  4: '/t90-tank.png',
+};
 
 export function mountHud(root: HTMLElement): {
   root: HTMLElement;
@@ -26,13 +34,8 @@ export function mountHud(root: HTMLElement): {
   shell.hidden = true;
   shell.innerHTML = `
       <header class="topbar">
-        <div class="brand">
-          <img class="brand-mark" src="/icon.png" alt="" width="18" height="18" />
-          <div>
-            <div class="brand-name">Дистрикт</div>
-          </div>
-        </div>
         <div class="status" id="statusLine"></div>
+        <div class="command-strip" id="commandStrip"></div>
         <div class="top-actions">
           <button type="button" data-act="toggle-panel" title="Панель действий">☰</button>
           <button type="button" data-act="undo" title="Ctrl+Z">↩</button>
@@ -70,6 +73,7 @@ export function mountHud(root: HTMLElement): {
 
   const panel = shell.querySelector('#sidebar') as HTMLElement;
   const handlers: HudHandlers = {};
+  let lastTopbarH = 0;
 
   shell.addEventListener('click', (e) => {
     const t = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
@@ -85,6 +89,7 @@ export function mountHud(root: HTMLElement): {
     if (act === 'summon') handlers.summon?.();
     if (act === 'close-summon') handlers.closeSummon?.();
     if (act.startsWith('build:')) handlers.build?.(act.slice(6) as SelectionMode);
+    if (act.startsWith('recruit:')) handlers.recruit?.(Number(act.slice(8)) as UnitRank);
     if (act.startsWith('pay:')) {
       const [, allyId, amount] = act.split(':');
       handlers.sendMoney?.(Number(allyId), Number(amount));
@@ -99,7 +104,7 @@ export function mountHud(root: HTMLElement): {
     const player = game.currentPlayer();
     status.innerHTML = `
       <span class="pill" style="--c:${player.color}">${player.name}</span>
-      <span>Ход ${game.turn}</span>
+      <span class="turn-num">Ход ${game.turn}</span>
       <span class="muted turn-who">${player.isHuman ? 'ваш ход' : 'ход ИИ'}</span>
     `;
 
@@ -126,10 +131,12 @@ export function mountHud(root: HTMLElement): {
     }
 
     updateSummonModal(game);
+    updateCommandStrip(game);
 
-    const prov = game.selectedProvince();
     const sel = game.ui.selectedKey ? game.cells[game.ui.selectedKey] : null;
     const human = game.currentPlayer().isHuman && !game.winnerId;
+    const prov = game.selectedProvince();
+    const ownProv = !!(prov && prov.owner === game.currentPlayerId);
 
     let html = `<button type="button" class="side-menu-btn" data-act="menu">Меню</button>`;
     html += `<ul class="players">`;
@@ -147,81 +154,25 @@ export function mountHud(root: HTMLElement): {
 
     const allies = human ? game.allies() : [];
 
-    if (prov && prov.owner === game.currentPlayerId) {
-      const farmBonus = game.farmBonusFor(prov.owner);
-      const income = calcIncome(game.cells, prov, farmBonus);
-      const upkeep = calcUpkeep(game.cells, prov);
-      const net = netIncome(game.cells, prov, farmBonus);
-      html += `
-        <h3>Провинция</h3>
-        <div class="stat-grid">
-          <div><span>Монеты</span><b>${prov.money}</b></div>
-          <div><span>Доход</span><b>${income}</b></div>
-          <div><span>Содержание</span><b>${upkeep}</b></div>
-          <div><span>Итого</span><b class="${net < 0 ? 'bad' : 'good'}">${net >= 0 ? '+' : ''}${net}</b></div>
-          <div><span>Гексов</span><b>${prov.hexes.length}</b></div>
-        </div>
-      `;
-
-      if (human) {
-        const fc = farmCost(game.cells, prov);
-        html += `<h3>Стройка</h3><div class="btn-grid build-grid">`;
-        html += buildIconBtn(
-          'build:buildFarm',
-          `/farm-icon.png`,
-          `[1] Ферма`,
-          fc,
-          prov.money >= fc,
-        );
-        html += buildIconBtn(
-          'build:buildTower',
-          `/firepoint-icon.png`,
-          `[2] ${DEFENSE_LABEL.tower}`,
-          TOWER_COST,
-          prov.money >= TOWER_COST,
-        );
-        html += buildIconBtn(
-          'build:buildStrongTower',
-          `/defense-line-icon.png`,
-          `[3] ${DEFENSE_LABEL.strongTower}`,
-          STRONG_TOWER_COST,
-          prov.money >= STRONG_TOWER_COST,
-        );
-        html += `</div><div class="btn-grid build-grid">`;
-        for (const r of [1, 2, 3, 4] as const) {
-          html += buildIconBtn(
-            `build:buildHouse${r}`,
-            `/house${r}-icon.png`,
-            `[${r + 3}] ${RECRUIT_LABEL[r]}`,
-            HOUSE_COST[r],
-            prov.money >= HOUSE_COST[r],
-          );
-        }
-        html += `</div>`;
-
-        if (allies.length) {
-          html += `<h3>Союзники — деньги</h3><div class="btn-grid">`;
-          for (const ally of allies) {
-            const dest = game.provinces
-              .filter((pr) => pr.owner === ally.id)
-              .sort((a, b) => b.hexes.length - a.hexes.length)[0];
-            if (!dest) continue;
-            const can10 = prov.money >= 10;
-            const can25 = prov.money >= 25;
-            html += `<div class="ally-pay">
-              <span class="dot" style="background:${ally.color}"></span>
-              <span>${ally.name}</span>
-              <button type="button" data-act="pay:${ally.id}:10" ${can10 ? '' : 'disabled'}>+10🪙</button>
-              <button type="button" data-act="pay:${ally.id}:25" ${can25 ? '' : 'disabled'}>+25🪙</button>
-            </div>`;
-          }
-          html += `</div>`;
-        }
-
-        html += `<p class="hint">1–7 — стройка, Enter — ход.</p>`;
-      }
-    } else {
+    if (!ownProv) {
       html += `<p class="hint">Выберите свою провинцию на карте.</p>`;
+    } else if (human && allies.length && prov) {
+      html += `<h3>Союзники — деньги</h3><div class="btn-grid">`;
+      for (const ally of allies) {
+        const dest = game.provinces
+          .filter((pr) => pr.owner === ally.id)
+          .sort((a, b) => b.hexes.length - a.hexes.length)[0];
+        if (!dest) continue;
+        const can10 = prov.money >= 10;
+        const can25 = prov.money >= 25;
+        html += `<div class="ally-pay">
+          <span class="dot" style="background:${ally.color}"></span>
+          <span>${ally.name}</span>
+          <button type="button" data-act="pay:${ally.id}:10" ${can10 ? '' : 'disabled'}>+10🪙</button>
+          <button type="button" data-act="pay:${ally.id}:25" ${can25 ? '' : 'disabled'}>+25🪙</button>
+        </div>`;
+      }
+      html += `</div>`;
     }
 
     if (sel?.unit) {
@@ -242,6 +193,7 @@ export function mountHud(root: HTMLElement): {
       <details class="side-help">
         <summary>Справка</summary>
         <ul class="rules">
+          <li>Иконки сверху: стройка домиков и вызов войск</li>
           <li>1 — ополченец, 2 — солдат, 3 — спецназ, 4 — танк</li>
           <li>Равный ранг: атака, если ваш × выше</li>
           <li>Захват: ранг юнита выше защиты клетки</li>
@@ -251,6 +203,106 @@ export function mountHud(root: HTMLElement): {
     `;
 
     panel.innerHTML = html;
+
+    const topbar = shell.querySelector('.topbar') as HTMLElement;
+    const h = topbar.offsetHeight;
+    if (h !== lastTopbarH) {
+      lastTopbarH = h;
+      window.dispatchEvent(new Event('map-relayout'));
+    }
+  }
+
+  function updateCommandStrip(game: Game): void {
+    const strip = shell.querySelector('#commandStrip') as HTMLElement;
+    const scroll = strip.scrollLeft;
+    const prov = game.selectedProvince();
+    const ownProv = !!(prov && prov.owner === game.currentPlayerId);
+    const human = game.currentPlayer().isHuman && !game.winnerId;
+    const canAct = human && ownProv && !!prov;
+
+    let money = '—';
+    let income = '—';
+    let upkeep = '—';
+    let net = '—';
+    let hexes = '—';
+    let netClass = '';
+    let farmPrice = FARM_BASE_COST;
+    if (ownProv && prov) {
+      const farmBonus = game.farmBonusFor(prov.owner);
+      const inc = calcIncome(game.cells, prov, farmBonus);
+      const up = calcUpkeep(game.cells, prov);
+      const n = netIncome(game.cells, prov, farmBonus);
+      money = String(prov.money);
+      income = String(inc);
+      upkeep = String(up);
+      net = `${n >= 0 ? '+' : ''}${n}`;
+      hexes = String(prov.hexes.length);
+      netClass = n < 0 ? 'bad' : 'good';
+      farmPrice = farmCost(game.cells, prov);
+    }
+
+    let html = `<div class="stat-chips" aria-label="Провинция">
+      ${statChip('coins', 'Монеты', money)}
+      ${statChip('income', 'Доход', income)}
+      ${statChip('upkeep', 'Содержание', upkeep)}
+      ${statChip('net', 'Итого', net, netClass)}
+      ${statChip('hexes', 'Гексы', hexes)}
+    </div>`;
+
+    html += `<div class="icon-rail" aria-label="Стройка">`;
+    html += topIconBtn(
+      'build:buildFarm',
+      '/farm-icon.png',
+      `Ферма (${farmPrice})`,
+      farmPrice,
+      canAct && !!prov && prov.money >= farmPrice,
+      game.ui.mode === 'buildFarm',
+    );
+    html += topIconBtn(
+      'build:buildTower',
+      '/firepoint-icon.png',
+      `${DEFENSE_LABEL.tower} (${TOWER_COST})`,
+      TOWER_COST,
+      canAct && !!prov && prov.money >= TOWER_COST,
+      game.ui.mode === 'buildTower',
+    );
+    html += topIconBtn(
+      'build:buildStrongTower',
+      '/defense-line-icon.png',
+      `${DEFENSE_LABEL.strongTower} (${STRONG_TOWER_COST})`,
+      STRONG_TOWER_COST,
+      canAct && !!prov && prov.money >= STRONG_TOWER_COST,
+      game.ui.mode === 'buildStrongTower',
+    );
+    for (const r of [1, 2, 3, 4] as const) {
+      html += topIconBtn(
+        `build:buildHouse${r}`,
+        `/house${r}-icon.png`,
+        `${RECRUIT_LABEL[r]} (${HOUSE_COST[r]})`,
+        HOUSE_COST[r],
+        canAct && !!prov && prov.money >= HOUSE_COST[r],
+        game.ui.mode === `buildHouse${r}`,
+      );
+    }
+    html += `</div>`;
+
+    html += `<div class="icon-rail unit-rail" aria-label="Войска">`;
+    for (const r of [1, 2, 3, 4] as const) {
+      const ready = canAct && !!prov && canRecruit(game, prov.hexes, r, prov.money);
+      html += topIconBtn(
+        `recruit:${r}`,
+        UNIT_ICON[r],
+        `${UNIT_LABEL[r]} (${UNIT_COST[r]})`,
+        UNIT_COST[r],
+        ready,
+        false,
+        'unit-icon',
+      );
+    }
+    html += `</div>`;
+
+    strip.innerHTML = html;
+    strip.scrollLeft = scroll;
   }
 
   function updateSummonModal(game: Game): void {
@@ -324,16 +376,60 @@ export function mountHud(root: HTMLElement): {
   };
 }
 
-function buildIconBtn(
+function canRecruit(
+  game: Game,
+  hexes: string[],
+  rank: UnitRank,
+  money: number,
+): boolean {
+  if (money < UNIT_COST[rank]) return false;
+  return hexes.some((key) => {
+    const cell = game.cells[key];
+    return (
+      !!cell &&
+      cell.owner === game.currentPlayerId &&
+      !!cell.building &&
+      houseRankFromKind(cell.building) === rank &&
+      !cell.training
+    );
+  });
+}
+
+function statChip(kind: string, label: string, value: string, extra = ''): string {
+  return `<div class="stat-chip" title="${label}">
+    <span class="stat-ico stat-ico-${kind}" aria-hidden="true">${statSvg(kind)}</span>
+    <b class="${extra}">${value}</b>
+  </div>`;
+}
+
+function statSvg(kind: string): string {
+  if (kind === 'coins') {
+    return `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="#f4d35e"/><circle cx="12" cy="12" r="5.2" fill="none" stroke="#b8860b" stroke-width="1.4"/><text x="12" y="15.2" text-anchor="middle" font-size="8" font-weight="700" fill="#6b4e00">$</text></svg>`;
+  }
+  if (kind === 'income') {
+    return `<svg viewBox="0 0 24 24"><path d="M12 19V6" stroke="#8ce99a" stroke-width="2.2" stroke-linecap="round"/><path d="M7 11l5-5 5 5" fill="none" stroke="#8ce99a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+  if (kind === 'upkeep') {
+    return `<svg viewBox="0 0 24 24"><path d="M12 5v13" stroke="#ff8787" stroke-width="2.2" stroke-linecap="round"/><path d="M7 13l5 5 5-5" fill="none" stroke="#ff8787" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+  if (kind === 'net') {
+    return `<svg viewBox="0 0 24 24"><path d="M5 12h14" stroke="#3dd6c3" stroke-width="2.2" stroke-linecap="round"/><path d="M12 6v12" stroke="#3dd6c3" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+  }
+  return `<svg viewBox="0 0 24 24"><polygon points="12,3.5 19.5,8 19.5,16 12,20.5 4.5,16 4.5,8" fill="none" stroke="#9db5b0" stroke-width="1.8"/></svg>`;
+}
+
+function topIconBtn(
   act: string,
   iconSrc: string,
-  label: string,
+  title: string,
   cost: number,
   enabled: boolean,
+  active: boolean,
+  extraClass = '',
 ): string {
-  return `<button type="button" class="build-icon-btn" data-act="${act}" ${enabled ? '' : 'disabled'}>
-    <img src="${iconSrc}" alt="" width="22" height="22" />
-    <span>${label} (${cost})</span>
+  return `<button type="button" class="top-icon-btn ${extraClass} ${active ? 'active' : ''}" data-act="${act}" title="${title}" ${enabled ? '' : 'disabled'}>
+    <img src="${iconSrc}" alt="" />
+    <span>${cost}</span>
   </button>`;
 }
 
@@ -344,6 +440,7 @@ interface HudHandlers {
   summon?: () => void;
   closeSummon?: () => void;
   build?: (mode: SelectionMode) => void;
+  recruit?: (rank: UnitRank) => void;
   sendMoney?: (allyId: number, amount: number) => void;
   giftUnit?: (allyId: number) => void;
 }

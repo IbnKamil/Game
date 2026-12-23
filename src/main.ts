@@ -10,7 +10,7 @@ import { defaultMenuState, mountMenu } from './game/menu';
 import { createMapRenderer } from './game/createMapRenderer';
 import type { MapRenderer } from './game/mapRenderer';
 import { preloadUnitSprites } from './game/sprites';
-import type { GameConfig, SelectionMode } from './game/types';
+import type { GameConfig, SelectionMode, UnitRank } from './game/types';
 import { cellKey } from './game/types';
 import { mountHud } from './game/ui';
 import {
@@ -139,6 +139,45 @@ function endTurnFlow(): void {
   void scheduleAi();
 }
 
+function recruitFromProvince(rank: UnitRank): void {
+  if (!game) return;
+  const prov = game.selectedProvince();
+  if (!prov || prov.owner !== game.currentPlayerId) {
+    game.message = 'Сначала выберите свою провинцию.';
+    return;
+  }
+  const selected = game.ui.selectedKey;
+  const selectedCell = selected ? game.cells[selected] : null;
+  const selectedReady =
+    !!selected &&
+    !!selectedCell &&
+    selectedCell.owner === game.currentPlayerId &&
+    !!selectedCell.building &&
+    houseRankFromKind(selectedCell.building) === rank &&
+    !selectedCell.training;
+  const key =
+    (selectedReady ? selected : null) ??
+    prov.hexes.find((hex) => {
+      const cell = game!.cells[hex];
+      return (
+        !!cell &&
+        cell.owner === game!.currentPlayerId &&
+        !!cell.building &&
+        houseRankFromKind(cell.building) === rank &&
+        !cell.training
+      );
+    }) ??
+    null;
+  if (!key) {
+    game.message = `Нет свободного здания для вызова: ${UNIT_LABEL[rank]}.`;
+    return;
+  }
+  game.ui.mode = 'none';
+  game.selectHex(key);
+  game.summonFromHouse();
+  if (game.cells[key]?.training) game.clearSelection();
+}
+
 hud.on({
   endTurn: endTurnFlow,
   undo: () => {
@@ -161,6 +200,11 @@ hud.on({
     game?.setBuildMode(mode);
     paintOverlay();
     hud.update(game!);
+  },
+  recruit: (rank) => {
+    if (!game?.currentPlayer().isHuman || game.winnerId) return;
+    recruitFromProvince(rank);
+    render();
   },
   sendMoney: (allyId, amount) => {
     if (!game?.currentPlayer().isHuman || game.winnerId) return;
