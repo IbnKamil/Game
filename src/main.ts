@@ -468,6 +468,12 @@ window.addEventListener('resize', () => {
   render();
 });
 
+window.addEventListener('map-relayout', () => {
+  if (!game || !renderer) return;
+  renderer.resize();
+  paint();
+});
+
 window.addEventListener('keydown', (e) => {
   if (!game || hud.shell.hidden) return;
   if (e.repeat) return;

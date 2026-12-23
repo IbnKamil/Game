@@ -20,7 +20,7 @@ function createWindow() {
     height: 820,
     minWidth: 960,
     minHeight: 640,
-    title: 'Antiyoy Barracks',
+    title: 'Дистрикт',
     backgroundColor: '#143542',
     show: true,
     center: true,

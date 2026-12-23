@@ -38,7 +38,7 @@
   },
   "build": {
     "appId": "com.ibnkamil.antiyoybarracks",
-    "productName": "Antiyoy Barracks",
+    "productName": "Дистрикт",
     "copyright": "Copyright © IbnKamil",
     "directories": {
       "output": "release",

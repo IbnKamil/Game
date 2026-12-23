@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.ibnkamil.antiyoybarracks',
-  appName: 'Antiyoy Barracks',
+  appName: 'Дистрикт',
   webDir: 'dist',
   android: {
     allowMixedContent: false,

@@ -101,134 +101,170 @@ export function mountMenu(
 ): { show: () => void; hide: () => void; getState: () => MenuState } {
   const state: MenuState = structuredClone(initial);
   syncPlayers(state);
+  let tab: 'home' | 'match' | 'nations' = 'home';
 
   const el = document.createElement('div');
   el.className = 'menu-screen';
   el.id = 'startMenu';
   root.appendChild(el);
 
-  function render(): void {
-    syncPlayers(state);
+  function persistNames(): void {
+    el.querySelectorAll<HTMLInputElement>('[data-name]').forEach((input) => {
+      const i = Number(input.dataset.name);
+      if (!state.players[i]) return;
+      state.players[i].name = input.value.trim() || DEFAULT_NATION_NAMES[i];
+    });
+  }
+
+  function matchTabHtml(): string {
     const shapeHint =
       MAP_SHAPE_PRESETS.find((s) => s.id === state.mapShape)?.hint ?? '';
-    el.innerHTML = `
-      <div class="menu-card">
-        <div class="menu-hero">
-          <div class="menu-brand">Antiyoy Barracks</div>
-          <p class="menu-lead">Настройте войну государств и начните партию</p>
-        </div>
-
-        <div class="menu-grid">
-          <label class="field">
-            <span>Всего игроков</span>
-            <input type="range" min="2" max="8" value="${state.playerCount}" data-field="playerCount" />
-            <b>${state.playerCount}</b>
-          </label>
-          <label class="field">
-            <span>Игроков (не ИИ)</span>
-            <input type="range" min="1" max="${state.playerCount}" value="${state.humanCount}" data-field="humanCount" />
-            <b>${state.humanCount}</b>
-          </label>
-          <label class="field field-wide">
-            <span>Размер карты</span>
-            <div class="seg">
-              ${MAP_SIZE_PRESETS.map(
-                (p) => `
-                <button type="button" class="seg-btn ${state.mapSize === p.id ? 'active' : ''}" data-map="${p.id}">
-                  ${p.label}
-                </button>`,
-              ).join('')}
-            </div>
-          </label>
-          <label class="field field-wide">
-            <span>Форма карты</span>
-            <div class="seg seg-wrap">
-              ${MAP_SHAPE_PRESETS.map(
-                (s) => `
-                <button type="button" class="seg-btn ${state.mapShape === s.id ? 'active' : ''}" data-shape="${s.id}">
-                  ${s.label}
-                </button>`,
-              ).join('')}
-            </div>
-            <em class="field-hint">${shapeHint}</em>
-          </label>
-          <label class="field field-wide">
-            <span>Лесистость карты</span>
-            <input
-              type="range"
-              min="${FOREST_DENSITY_MIN}"
-              max="${FOREST_DENSITY_MAX}"
-              step="5"
-              value="${clampForestDensity(state.forestDensity)}"
-              data-field="forestDensity"
-            />
-            <b>${clampForestDensity(state.forestDensity)}%</b>
-            <em class="field-hint">Доля клеток с деревьями при генерации карты</em>
-          </label>
-          <label class="field field-wide">
-            <span>Скорость распространения леса</span>
-            <input
-              type="range"
-              min="${FOREST_SPREAD_MIN}"
-              max="${FOREST_SPREAD_MAX}"
-              step="5"
-              value="${clampForestSpread(state.forestSpread)}"
-              data-field="forestSpread"
-            />
-            <b>${clampForestSpread(state.forestSpread)}%</b>
-            <em class="field-hint">Как быстро деревья захватывают соседние клетки каждый ход (0 — не растут)</em>
-          </label>
-        </div>
-
-        <h3 class="menu-section">Государства</h3>
-        <div class="nation-list">
-          ${state.players
-            .map(
-              (p, i) => `
-            <div class="nation-row" style="--c:${p.color}">
-              <span class="nation-idx">${i + 1}</span>
-              <input type="text" maxlength="28" value="${escapeAttr(p.name)}" data-name="${i}" aria-label="Название государства ${i + 1}" />
-              <input type="color" value="${toColorInput(p.color)}" data-color="${i}" aria-label="Цвет ${i + 1}" />
-              <label class="nation-team">
-                <span>Команда</span>
-                <select data-team="${i}" aria-label="Команда ${i + 1}">
-                  ${Array.from({ length: state.playerCount }, (_, t) => {
-                    const tid = t + 1;
-                    return `<option value="${tid}" ${p.teamId === tid ? 'selected' : ''}>${tid}</option>`;
-                  }).join('')}
-                </select>
-              </label>
-              ${
-                p.isHuman
-                  ? `<span class="nation-role">Игрок</span>`
-                  : `<label class="nation-ai-diff">
-                <span>Сложность</span>
-                <select data-ai-diff="${i}" aria-label="Сложность ИИ ${i + 1}">
-                  ${AI_DIFFICULTY_PRESETS.map((d) => {
-                    const cur = (p.aiDifficulty ?? 'normal') as AiDifficultyId;
-                    return `<option value="${d.id}" ${cur === d.id ? 'selected' : ''}>${d.label}</option>`;
-                  }).join('')}
-                </select>
-              </label>`
-              }
-            </div>`,
-            )
-            .join('')}
-        </div>
-        <em class="field-hint">Одинаковый номер команды — союзники: ходят по земле друг друга, могут переводить монеты и юнитов. Победа засчитывается всей команде. Сложность задаётся отдельно для каждого ИИ.</em>
-
-        <div class="menu-legend">
-          <div class="legend-item"><canvas data-preview="unit1" width="110" height="56"></canvas><span>1 — ополченец (охотник) ×1, стак до ×N</span></div>
-          <div class="legend-item"><canvas data-preview="unit2" width="120" height="60"></canvas><span>2 — солдат ×1, стак до ×N</span></div>
-          <div class="legend-item"><canvas data-preview="unit3" width="120" height="60"></canvas><span>3 — спецназ ×1 (+машина)</span></div>
-          <div class="legend-item"><canvas data-preview="unit4" width="120" height="60"></canvas><span>4 — танк ×1</span></div>
-        </div>
-
-        <button type="button" class="primary menu-start" data-act="start">Начать игру</button>
+    return `
+      <div class="menu-grid">
+        <label class="field">
+          <span>Всего игроков</span>
+          <input type="range" min="2" max="8" value="${state.playerCount}" data-field="playerCount" />
+          <b>${state.playerCount}</b>
+        </label>
+        <label class="field">
+          <span>Игроков (не ИИ)</span>
+          <input type="range" min="1" max="${state.playerCount}" value="${state.humanCount}" data-field="humanCount" />
+          <b>${state.humanCount}</b>
+        </label>
+        <label class="field field-wide">
+          <span>Размер карты</span>
+          <div class="seg">
+            ${MAP_SIZE_PRESETS.map(
+              (p) => `
+              <button type="button" class="seg-btn ${state.mapSize === p.id ? 'active' : ''}" data-map="${p.id}">
+                ${p.label}
+              </button>`,
+            ).join('')}
+          </div>
+        </label>
+        <label class="field field-wide">
+          <span>Форма карты</span>
+          <div class="seg seg-wrap">
+            ${MAP_SHAPE_PRESETS.map(
+              (s) => `
+              <button type="button" class="seg-btn ${state.mapShape === s.id ? 'active' : ''}" data-shape="${s.id}">
+                ${s.label}
+              </button>`,
+            ).join('')}
+          </div>
+          <em class="field-hint">${shapeHint}</em>
+        </label>
+        <label class="field field-wide">
+          <span>Лесистость карты</span>
+          <input
+            type="range"
+            min="${FOREST_DENSITY_MIN}"
+            max="${FOREST_DENSITY_MAX}"
+            step="5"
+            value="${clampForestDensity(state.forestDensity)}"
+            data-field="forestDensity"
+          />
+          <b>${clampForestDensity(state.forestDensity)}%</b>
+        </label>
+        <label class="field field-wide">
+          <span>Скорость распространения леса</span>
+          <input
+            type="range"
+            min="${FOREST_SPREAD_MIN}"
+            max="${FOREST_SPREAD_MAX}"
+            step="5"
+            value="${clampForestSpread(state.forestSpread)}"
+            data-field="forestSpread"
+          />
+          <b>${clampForestSpread(state.forestSpread)}%</b>
+        </label>
+      </div>
+      <div class="menu-legend">
+        <div class="legend-item"><canvas data-preview="unit1" width="88" height="44"></canvas><span>1 — ополченец</span></div>
+        <div class="legend-item"><canvas data-preview="unit2" width="88" height="44"></canvas><span>2 — солдат</span></div>
+        <div class="legend-item"><canvas data-preview="unit3" width="88" height="44"></canvas><span>3 — спецназ</span></div>
+        <div class="legend-item"><canvas data-preview="unit4" width="88" height="44"></canvas><span>4 — танк</span></div>
       </div>
     `;
+  }
 
-    paintPreviews(el);
+  function nationsTabHtml(): string {
+    return `
+      <div class="nation-list">
+        ${state.players
+          .map(
+            (p, i) => `
+          <div class="nation-row" style="--c:${p.color}">
+            <span class="nation-idx">${i + 1}</span>
+            <input type="text" maxlength="28" value="${escapeAttr(p.name)}" data-name="${i}" aria-label="Название государства ${i + 1}" />
+            <input type="color" value="${toColorInput(p.color)}" data-color="${i}" aria-label="Цвет ${i + 1}" />
+            <label class="nation-team">
+              <span>Команда</span>
+              <select data-team="${i}" aria-label="Команда ${i + 1}">
+                ${Array.from({ length: state.playerCount }, (_, t) => {
+                  const tid = t + 1;
+                  return `<option value="${tid}" ${p.teamId === tid ? 'selected' : ''}>${tid}</option>`;
+                }).join('')}
+              </select>
+            </label>
+            ${
+              p.isHuman
+                ? `<span class="nation-role">Игрок</span>`
+                : `<label class="nation-ai-diff">
+              <span>Сложность</span>
+              <select data-ai-diff="${i}" aria-label="Сложность ИИ ${i + 1}">
+                ${AI_DIFFICULTY_PRESETS.map((d) => {
+                  const cur = (p.aiDifficulty ?? 'normal') as AiDifficultyId;
+                  return `<option value="${d.id}" ${cur === d.id ? 'selected' : ''}>${d.label}</option>`;
+                }).join('')}
+              </select>
+            </label>`
+            }
+          </div>`,
+          )
+          .join('')}
+      </div>
+      <em class="field-hint">Одинаковый номер команды — союзники. Сложность задаётся отдельно для каждого ИИ.</em>
+    `;
+  }
+
+  function render(): void {
+    persistNames();
+    syncPlayers(state);
+    const body =
+      tab === 'home'
+        ? `
+        <div class="menu-hero">
+          <img class="menu-icon" src="/icon.png" alt="" width="88" height="88" />
+          <div class="menu-brand">Дистрикт</div>
+          <p class="menu-lead">Война государств на гексагональной карте</p>
+        </div>
+        <div class="menu-home">
+          <button type="button" class="primary menu-start" data-act="start">Начать игру</button>
+          <button type="button" class="menu-home-btn" data-tab="match">Партия</button>
+          <button type="button" class="menu-home-btn" data-tab="nations">Государства</button>
+        </div>`
+        : `
+        <div class="menu-tabbar">
+          <button type="button" data-tab="home">Назад</button>
+          <strong>${tab === 'match' ? 'Партия' : 'Государства'}</strong>
+        </div>
+        <div class="menu-tab-body">
+          ${tab === 'match' ? matchTabHtml() : nationsTabHtml()}
+        </div>
+        <button type="button" class="primary menu-start" data-act="start">Начать игру</button>`;
+
+    el.innerHTML = `<div class="menu-card ${tab === 'home' ? 'menu-card-home' : ''}">${body}</div>`;
+
+    if (tab === 'match') paintPreviews(el);
+
+    el.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        persistNames();
+        tab = (btn.dataset.tab as typeof tab) || 'home';
+        render();
+      });
+    });
 
     el.querySelectorAll<HTMLInputElement>('[data-field]').forEach((input) => {
       input.addEventListener('input', () => {
@@ -318,6 +354,7 @@ export function mountMenu(
 
   function show(): void {
     el.hidden = false;
+    tab = 'home';
     render();
   }
 

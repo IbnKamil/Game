@@ -27,16 +27,16 @@ export function mountHud(root: HTMLElement): {
   shell.innerHTML = `
       <header class="topbar">
         <div class="brand">
-          <span class="brand-mark">⬡</span>
+          <img class="brand-mark" src="/icon.png" alt="" width="28" height="28" />
           <div>
-            <div class="brand-name">Antiyoy Barracks</div>
-            <div class="brand-sub">клон + домики призыва</div>
+            <div class="brand-name">Дистрикт</div>
           </div>
         </div>
         <div class="status" id="statusLine"></div>
         <div class="top-actions">
-          <button type="button" data-act="undo" title="Ctrl+Z">↩ Отмена хода</button>
-          <button type="button" data-act="end" class="primary">Конец хода</button>
+          <button type="button" data-act="toggle-panel" title="Панель действий">☰</button>
+          <button type="button" data-act="undo" title="Ctrl+Z">↩</button>
+          <button type="button" data-act="end" class="primary">Ход</button>
           <button type="button" data-act="menu">Меню</button>
         </div>
       </header>
@@ -83,6 +83,10 @@ export function mountHud(root: HTMLElement): {
     if (act === 'end') handlers.endTurn?.();
     if (act === 'undo') handlers.undo?.();
     if (act === 'menu') handlers.menu?.();
+    if (act === 'toggle-panel') {
+      shell.classList.toggle('panel-collapsed');
+      window.dispatchEvent(new Event('map-relayout'));
+    }
     if (act === 'zoom-in') handlers.zoomIn?.();
     if (act === 'zoom-out') handlers.zoomOut?.();
     if (act === 'reset-cam') handlers.resetCam?.();
@@ -104,7 +108,7 @@ export function mountHud(root: HTMLElement): {
     status.innerHTML = `
       <span class="pill" style="--c:${player.color}">${player.name}</span>
       <span>Ход ${game.turn}</span>
-      <span class="muted">${player.isHuman ? 'ваш ход' : 'ход ИИ'}</span>
+      <span class="muted turn-who">${player.isHuman ? 'ваш ход' : 'ход ИИ'}</span>
     `;
 
     const toast = shell.querySelector('#toast') as HTMLElement;
@@ -135,14 +139,14 @@ export function mountHud(root: HTMLElement): {
     const sel = game.ui.selectedKey ? game.cells[game.ui.selectedKey] : null;
     const human = game.currentPlayer().isHuman && !game.winnerId;
 
-    let html = `<h3>Государства</h3><ul class="players">`;
+    let html = `<ul class="players">`;
     for (const p of game.players) {
       const money = game.provinces
         .filter((pr) => pr.owner === p.id)
         .reduce((s, pr) => s + pr.money, 0);
       html += `<li class="${p.alive ? '' : 'dead'} ${p.id === game.currentPlayerId ? 'active' : ''}">
         <span class="dot" style="background:${p.color}"></span>
-        ${p.name}
+        <span class="pname">${p.name}</span>
         <span class="muted">К${p.teamId} · ${p.alive ? money + '🪙' : '✕'}${p.isHuman ? '' : ' · ИИ'}</span>
       </li>`;
     }
@@ -168,7 +172,7 @@ export function mountHud(root: HTMLElement): {
 
       if (human) {
         const fc = farmCost(game.cells, prov);
-        html += `<h3>Постройки</h3><div class="btn-grid">`;
+        html += `<h3>Стройка</h3><div class="btn-grid build-grid">`;
         html += buildIconBtn(
           'build:buildFarm',
           `/farm-icon.png`,
@@ -190,7 +194,7 @@ export function mountHud(root: HTMLElement): {
           STRONG_TOWER_COST,
           prov.money >= STRONG_TOWER_COST,
         );
-        html += `</div><h3>Здания призыва</h3><div class="btn-grid">`;
+        html += `</div><div class="btn-grid build-grid">`;
         for (const r of [1, 2, 3, 4] as const) {
           html += buildIconBtn(
             `build:buildHouse${r}`,
@@ -221,7 +225,7 @@ export function mountHud(root: HTMLElement): {
           html += `</div>`;
         }
 
-        html += `<p class="hint">Клавиши 1–7 — постройки. «ё» / Enter — конец хода. Союзники: ходьба по их земле, перевод монет и юнитов.</p>`;
+        html += `<p class="hint">1–7 — стройка, Enter — ход.</p>`;
       }
     } else {
       html += `<p class="hint">Выберите свою провинцию на карте.</p>`;
@@ -231,7 +235,7 @@ export function mountHud(root: HTMLElement): {
       const label = UNIT_LABEL[sel.unit.rank];
       const n = sel.unit.count ?? 1;
       const mine = sel.unit.owner === game.currentPlayerId;
-      html += `<h3>${label} ×${n}</h3><p>Ранг ${sel.unit.rank}${sel.unit.moved ? ' (уже ходили)' : ''}. Свои того же ранга — объединение. Атака равных — если ваш × больше.</p>`;
+      html += `<h3>${label} ×${n}</h3><p class="hint">Ранг ${sel.unit.rank}${sel.unit.moved ? ' · уже ходили' : ''}</p>`;
       if (human && mine && !sel.unit.moved && allies.length) {
         html += `<h3>Передать юнита</h3><div class="btn-grid">`;
         for (const ally of allies) {
@@ -242,26 +246,15 @@ export function mountHud(root: HTMLElement): {
     }
 
     html += `
-      <h3>Юниты</h3>
-      <ul class="rules">
-        <li>1 — ополченец (охотник), стак ×N</li>
-        <li>2 — солдат, стак ×N</li>
-        <li>3 — спецназ (+машина)</li>
-        <li>4 — танк</li>
-        <li>На карте до 5 фигурок; × может быть больше</li>
-        <li>Равный ранг: атака если ваш × выше, теряете × врага</li>
-        <li>Выше рангом — уничтожает без потерь</li>
-      </ul>
-      <h3>Правила кратко</h3>
-      <ul class="rules">
-        <li>Доход с гексов и ферм; юниты едят монеты.</li>
-        <li>Захват: ранг юнита &gt; защиты клетки.</li>
-        <li>Союзники: одна команда в меню, ходьба по союзной земле.</li>
-        <li>По своей/союзной территории ход до 2 клеток.</li>
-        <li>Вызов только из зданий призыва.</li>
-        <li>Камера: палец — сдвиг, два пальца — масштаб и вращение, кнопки +/−/⌂.</li>
-        <li>Мышь: ПКМ — вращение, СКМ/Alt — сдвиг, колесо — масштаб, WASD, Home.</li>
-      </ul>
+      <details class="side-help">
+        <summary>Справка</summary>
+        <ul class="rules">
+          <li>1 — ополченец, 2 — солдат, 3 — спецназ, 4 — танк</li>
+          <li>Равный ранг: атака, если ваш × выше</li>
+          <li>Захват: ранг юнита выше защиты клетки</li>
+          <li>Палец — сдвиг, два пальца — масштаб и вращение</li>
+        </ul>
+      </details>
     `;
 
     panel.innerHTML = html;
@@ -346,7 +339,7 @@ function buildIconBtn(
   enabled: boolean,
 ): string {
   return `<button type="button" class="build-icon-btn" data-act="${act}" ${enabled ? '' : 'disabled'}>
-    <img src="${iconSrc}" alt="" width="28" height="28" />
+    <img src="${iconSrc}" alt="" width="22" height="22" />
     <span>${label} (${cost})</span>
   </button>`;
 }
