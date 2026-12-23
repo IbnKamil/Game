@@ -20,6 +20,8 @@ import {
   isHouseBuilding,
 } from './constants';
 import { farmCost, netIncome, provincesOfPlayer } from './economy';
+import { activeGenome, DEFAULT_GENOME, genomeOverride, setActiveGenome } from './aiGenome';
+import { EVOLVED_GENOME } from './evolvedGenome';
 import type { Game } from './Game';
 import { hexNeighbors } from './hex';
 import {
@@ -56,6 +58,9 @@ export function runStrategicAiTurn(game: Game, playerId: PlayerId): void {
   if (game.winnerId || game.currentPlayerId !== playerId) return;
   if (game.currentPlayer().isHuman) return;
   if (provincesOfPlayer(game.provinces, playerId).length === 0) return;
+
+  const difficulty = game.aiDifficultyFor(playerId);
+  setActiveGenome(genomeOverride() ?? (difficulty === 'evolved' ? EVOLVED_GENOME : DEFAULT_GENOME));
 
   game.beginBatch();
   try {
@@ -94,6 +99,7 @@ export function runStrategicAiTurn(game: Game, playerId: PlayerId): void {
     supportAllies(game, playerId);
     game.clearSelection();
   } finally {
+    setActiveGenome(DEFAULT_GENOME);
     game.endBatch();
   }
 }
@@ -259,14 +265,14 @@ function planProvinceEconomy(game: Game, provinceId: number, sit: Situation): bo
     if (buildable.length > 1 && prov.money >= cost) {
       const hex = pickHex(interior.length ? interior : buildable, false);
       actions.push({
-        utility: 900,
+        utility: activeGenome().openFarm,
         run: () => game.buildAt(hex, 'buildFarm'),
       });
     }
     if (prov.money >= HOUSE_COST[1] && buildable.length >= 1) {
       const hex = pickHex(buildable, false);
       actions.push({
-        utility: 850,
+        utility: activeGenome().openHouse,
         run: () => game.buildAt(hex, 'buildHouse1'),
       });
     }
@@ -292,7 +298,7 @@ function planProvinceEconomy(game: Game, provinceId: number, sit: Situation): bo
 
     if (!want) continue;
 
-    let utility = 200 + rank * 80;
+    let utility = activeGenome().techHouse + rank * 80;
     if (sit.phase === 'breakout' && rank >= sit.needBreak) utility += 400;
     if (sit.phase === 'tech' && rank >= 3) utility += 250;
     if (rank === 2 && sit.expanding) utility += 120;
@@ -313,7 +319,7 @@ function planProvinceEconomy(game: Game, provinceId: number, sit: Situation): bo
   ) {
     const hex = pickHex(interior.length ? interior : buildable, false);
     actions.push({
-      utility: 160,
+      utility: activeGenome().extraHouse,
       run: () => game.buildAt(hex, 'buildHouse1'),
     });
   }
@@ -332,12 +338,12 @@ function planProvinceEconomy(game: Game, provinceId: number, sit: Situation): bo
         const hex = pickHex(pool, true);
         if (prov.money >= STRONG_TOWER_COST && (sit.threatened || sit.bottled || towers === 0)) {
           actions.push({
-            utility: 140 + (sit.threatened ? 40 : 0),
+            utility: activeGenome().tower + 20 + (sit.threatened ? 40 : 0),
             run: () => game.buildAt(hex, 'buildStrongTower'),
           });
         } else if (prov.money >= TOWER_COST) {
           actions.push({
-            utility: 110 + (sit.threatened ? 30 : 0),
+            utility: activeGenome().tower - 10 + (sit.threatened ? 30 : 0),
             run: () => game.buildAt(hex, 'buildTower'),
           });
         }
@@ -354,13 +360,13 @@ function planProvinceEconomy(game: Game, provinceId: number, sit: Situation): bo
     const pool = interior.length ? interior : buildable;
     if (pool.length) {
       const interiorHexes = prov.hexes.filter((h) => !isBorderHex(game, h, prov.owner)).length;
-      const farmTarget = Math.max(3, Math.floor(interiorHexes * 0.85), Math.floor(prov.hexes.length / 2));
+      const farmTarget = Math.max(3, Math.floor(interiorHexes * activeGenome().farmRatio), Math.floor(prov.hexes.length / 2));
       const cost = farmCost(game.cells, prov);
       const reserve =
         sit.expanding && houses.some((h) => !game.cells[h].training) ? UNIT_COST[1] : 0;
       if (prov.money >= cost + reserve && (farms < farmTarget || net < 8)) {
         const hex = pickHex(pool, false);
-        let utility = 90 + (farmTarget - farms) * 8;
+        let utility = activeGenome().farm + (farmTarget - farms) * 8;
         if (sit.phase === 'opening' || sit.phase === 'expand') utility += 50;
         if (sit.phase === 'pressure') utility += 30;
         actions.push({
@@ -398,12 +404,13 @@ function planRecruit(game: Game, provinceId: number, sit: Situation): void {
 
   const units = countUnits(game, prov.hexes, prov.owner);
   const training = prov.hexes.filter((h) => game.cells[h].training).length;
+  const genome = activeGenome();
   const density =
     sit.phase === 'breakout' || sit.phase === 'pressure'
-      ? 1.05
+      ? genome.armyPressure
       : sit.phase === 'expand'
-        ? 0.9
-        : 0.7;
+        ? genome.armyExpand
+        : genome.armyOpening;
   const armyCap = Math.max(2, Math.ceil(prov.hexes.length * density));
   const net = aiNet(game, prov);
   const maxHouse = Math.max(
@@ -528,7 +535,7 @@ function scoreTacticalMove(
 
   // --- Capture enemy ---
   if (to.owner !== 0 && to.owner !== playerId && !game.isAlly(playerId, to.owner)) {
-    s += 120;
+    s += activeGenome().capture;
     s += assetValue(to.building, sit.phase === 'breakout') * 1.3;
     if (to.unit) {
       s += 30 + to.unit.rank * 22;
@@ -537,9 +544,9 @@ function scoreTacticalMove(
     } else {
       s += 18;
     }
-    if (focus !== null && to.owner === focus) s += 70;
+    if (focus !== null && to.owner === focus) s += activeGenome().focus;
     const owner = game.players.find((p) => p.id === to.owner);
-    if (owner?.isHuman) s += 55;
+    if (owner?.isHuman) s += activeGenome().humanFocus;
     if (sit.phase === 'breakout') {
       s += 45;
       s += breakoutNeutralBonus(game, playerId, toKey);
@@ -561,7 +568,7 @@ function scoreTacticalMove(
 
   // --- Neutral expand ---
   if (to.owner === 0) {
-    s += 55;
+    s += activeGenome().neutral;
     s += frontlineBonus(game, playerId, toKey, focus);
     s += approachFocusBonus(game, toKey, focus) * 0.8;
     s += neutralFrontierValue(game, toKey);

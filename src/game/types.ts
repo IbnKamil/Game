@@ -123,7 +123,7 @@ export type MapShapeId =
   | 'islands'
   | 'twin';
 
-export type AiDifficulty = 'easy' | 'normal' | 'hard' | 'expert' | 'model';
+export type AiDifficulty = 'easy' | 'normal' | 'hard' | 'expert' | 'evolved' | 'model';
 
 export interface GameSnapshot {
   cells: Record<string, HexCell>;

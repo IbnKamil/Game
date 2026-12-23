@@ -644,7 +644,9 @@ export class Game {
     const p = this.players.find((x) => x.id === ownerId);
     if (!p || p.isHuman) return 0;
     const difficulty = this.aiDifficultyFor(ownerId);
-    return difficulty === 'expert' || difficulty === 'model' ? EXPERT_AI_FARM_BONUS : 0;
+    return difficulty === 'expert' || difficulty === 'evolved' || difficulty === 'model'
+      ? EXPERT_AI_FARM_BONUS
+      : 0;
   }
 
   beginPlayerTurn(playerId: PlayerId): void {
