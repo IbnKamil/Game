@@ -148,13 +148,6 @@ hud.on({
     render();
   },
   menu: backToMenu,
-  zoomIn: () => zoomCamera(1.15),
-  zoomOut: () => zoomCamera(1 / 1.15),
-  resetCam: () => {
-    if (!game || !renderer) return;
-    if (renderer.resetView) renderer.resetView(game);
-    else renderer.centerOnMap(game);
-  },
   summon: () => {
     game?.summonFromHouse();
     render();
@@ -204,11 +197,6 @@ let pinchAngle = 0;
 let pinchMidX = 0;
 let pinchMidY = 0;
 const TAP_SLOP = 14;
-
-function zoomCamera(factor: number): void {
-  if (!renderer || !viewport) return;
-  renderer.zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, factor);
-}
 
 function selectAt(vp: HTMLElement, clientX: number, clientY: number): void {
   if (!game || !renderer || !game.currentPlayer().isHuman || game.winnerId) return;

@@ -90,7 +90,7 @@ export class Game {
     this.currentPlayerId = 1;
     this.provinces = rebuildProvinces(this.cells, [], this.nextProvinceId);
     this.reindexProvinces();
-    this.message = 'Ваш ход. Стройте домики, чтобы вызывать юнитов.';
+    this.message = '';
   }
 
   snapshot(): GameSnapshot {
@@ -676,12 +676,10 @@ export class Game {
     const player = this.currentPlayer();
     if (player.isHuman) {
       this.saveTurnCheckpoint();
-      this.message =
-        msgs[0] ??
-        `Ход ${this.turn}. Ваш ход — стройте домики и вызывайте юнитов.`;
+      this.message = msgs[0] ?? '';
     } else {
       this.turnCheckpoint = null;
-      this.message = `Ход ${this.turn}. Ходит ${player.name}…`;
+      this.message = '';
     }
   }
 

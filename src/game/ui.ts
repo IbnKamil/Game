@@ -27,7 +27,7 @@ export function mountHud(root: HTMLElement): {
   shell.innerHTML = `
       <header class="topbar">
         <div class="brand">
-          <img class="brand-mark" src="/icon.png" alt="" width="28" height="28" />
+          <img class="brand-mark" src="/icon.png" alt="" width="18" height="18" />
           <div>
             <div class="brand-name">Дистрикт</div>
           </div>
@@ -37,7 +37,7 @@ export function mountHud(root: HTMLElement): {
           <button type="button" data-act="toggle-panel" title="Панель действий">☰</button>
           <button type="button" data-act="undo" title="Ctrl+Z">↩</button>
           <button type="button" data-act="end" class="primary">Ход</button>
-          <button type="button" data-act="menu">Меню</button>
+          <button type="button" class="menu-btn" data-act="menu">Меню</button>
         </div>
       </header>
       <div class="main">
@@ -47,11 +47,6 @@ export function mountHud(root: HTMLElement): {
             <canvas id="overlayCanvas"></canvas>
           </div>
           <div class="hex-tooltip" id="hexTooltip" hidden></div>
-          <div class="cam-controls" aria-label="Камера">
-            <button type="button" data-act="zoom-in" title="Приблизить">+</button>
-            <button type="button" data-act="zoom-out" title="Отдалить">−</button>
-            <button type="button" data-act="reset-cam" title="Сбросить вид">⌂</button>
-          </div>
           <div class="toast" id="toast" hidden></div>
         </div>
         <aside class="sidebar" id="sidebar"></aside>
@@ -87,9 +82,6 @@ export function mountHud(root: HTMLElement): {
       shell.classList.toggle('panel-collapsed');
       window.dispatchEvent(new Event('map-relayout'));
     }
-    if (act === 'zoom-in') handlers.zoomIn?.();
-    if (act === 'zoom-out') handlers.zoomOut?.();
-    if (act === 'reset-cam') handlers.resetCam?.();
     if (act === 'summon') handlers.summon?.();
     if (act === 'close-summon') handlers.closeSummon?.();
     if (act.startsWith('build:')) handlers.build?.(act.slice(6) as SelectionMode);
@@ -139,7 +131,8 @@ export function mountHud(root: HTMLElement): {
     const sel = game.ui.selectedKey ? game.cells[game.ui.selectedKey] : null;
     const human = game.currentPlayer().isHuman && !game.winnerId;
 
-    let html = `<ul class="players">`;
+    let html = `<button type="button" class="side-menu-btn" data-act="menu">Меню</button>`;
+    html += `<ul class="players">`;
     for (const p of game.players) {
       const money = game.provinces
         .filter((pr) => pr.owner === p.id)
@@ -348,9 +341,6 @@ interface HudHandlers {
   endTurn?: () => void;
   undo?: () => void;
   menu?: () => void;
-  zoomIn?: () => void;
-  zoomOut?: () => void;
-  resetCam?: () => void;
   summon?: () => void;
   closeSummon?: () => void;
   build?: (mode: SelectionMode) => void;
