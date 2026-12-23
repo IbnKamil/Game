@@ -2,24 +2,24 @@ import type { AiGenome } from './aiGenome';
 
 /** Replaced by scripts/train-ai.ts after tournament selection. */
 export const EVOLVED_GENOME: AiGenome = {
-  "openFarm": 860.7961947619915,
-  "openHouse": 850,
-  "techHouse": 175.90862255319954,
-  "extraHouse": 92.06669547501951,
-  "tower": 120,
-  "farm": 100.18405102454126,
-  "farmRatio": 0.8064223806029185,
-  "armyOpening": 0.736908566340804,
-  "armyExpand": 0.8998590703308583,
-  "armyPressure": 0.9023615797958338,
-  "capture": 148.95138819813727,
-  "neutral": 56.59081036038697,
-  "focus": 70,
-  "humanFocus": 52.349214809387924
+  "openFarm": 962.4453391842544,
+  "openHouse": 958.949370755814,
+  "techHouse": 247.05043745897711,
+  "extraHouse": 60,
+  "tower": 108.16125799771399,
+  "farm": 147.90959730537142,
+  "farmRatio": 0.8529252561924513,
+  "armyOpening": 0.7394888992249034,
+  "armyExpand": 0.9459348256770754,
+  "armyPressure": 1.1935647580447843,
+  "capture": 179.38197605758901,
+  "neutral": 112.15833981567994,
+  "focus": 83.98888371374925,
+  "humanFocus": 76.88756896648556
 };
 
 export const EVOLVED_TRAINING = {
-  generations: 28,
-  matches: 2016,
-  championScore: 156.000,
+  generations: 128,
+  matches: 22128,
+  championScore: 75.550,
 };
