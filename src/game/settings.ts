@@ -8,16 +8,23 @@ const SETTINGS_KEY = 'distrikt.modelSettings.v1';
 
 export const DEFAULT_MODEL_SETTINGS: ModelSettings = {
   apiKey: '',
-  model: 'gpt-4o',
-  baseUrl: 'https://api.openai.com/v1',
+  model: 'deepseek-chat',
+  baseUrl: 'https://api.deepseek.com',
 };
 
 export const MODEL_PRESETS = [
+  'deepseek-chat',
+  'deepseek-reasoner',
   'gpt-4o',
   'gpt-4.1',
   'gpt-4.1-mini',
   'o4-mini',
   'gpt-4o-mini',
+] as const;
+
+export const PROVIDER_PRESETS = [
+  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' },
+  { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o' },
 ] as const;
 
 export function loadModelSettings(): ModelSettings {

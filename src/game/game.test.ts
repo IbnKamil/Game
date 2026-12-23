@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runAiTurn } from './ai';
-import { applyModelActions, parseModelActions } from './aiModel';
+import { applyModelActions, buildModelObservation, ensureRecruitmentHouse, parseModelActions, parseModelReply } from './aiModel';
 import { HOUSE_COST, HOUSE_TRAIN_TURNS, UNIT_COST, EXPERT_AI_FARM_BONUS, defaultPlayerSetup } from './constants';
 import { canCapture, calcIncome, defenseStrength, netIncome, spreadTrees } from './economy';
 import { Game } from './Game';
@@ -1276,5 +1276,32 @@ describe('Match save and model actions', () => {
       { type: 'summon', hex: '1,2' },
       { type: 'move', from: '1,2', to: '1,3' },
     ]);
+  });
+
+  it('parses model diplomacy messages', () => {
+    const reply = parseModelReply(
+      '{"reasoning":"держу границу","actions":[],"messages":[{"to":1,"text":"Предлагаю не атаковать север","kind":"offer"}]}',
+    );
+    expect(reply.messages).toEqual([{ to: 1, text: 'Предлагаю не атаковать север', kind: 'offer' }]);
+  });
+
+  it('briefs the model that a house is required before farming everything', () => {
+    const g = makeGame(91);
+    const observation = buildModelObservation(g, 2) as {
+      priorities: string[];
+      provinces: Array<{ houses: number; canAffordHouse1: boolean }>;
+    };
+    expect(observation.priorities.some((line) => line.includes('домик'))).toBe(true);
+    expect(observation.provinces[0]?.houses).toBe(0);
+  });
+
+  it('builds a recruitment house if the model spent the opening on farms', () => {
+    const g = makeGame(92);
+    g.currentPlayerId = 2;
+    g.players[1].isHuman = false;
+    const prov = g.provinces.find((p) => p.owner === 2)!;
+    prov.money = HOUSE_COST[1];
+    expect(ensureRecruitmentHouse(g, 2)).toBe(true);
+    expect(prov.hexes.some((key) => g.cells[key].building === 'house1')).toBe(true);
   });
 });

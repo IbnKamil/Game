@@ -21,9 +21,16 @@ import { drawUnitFigurine, preloadUnitSprites } from './sprites';
 import {
   DEFAULT_MODEL_SETTINGS,
   MODEL_PRESETS,
+  PROVIDER_PRESETS,
   loadModelSettings,
   saveModelSettings,
 } from './settings';
+import {
+  applyPlatform,
+  loadPlatformPreference,
+  savePlatformPreference,
+  type PlatformPreference,
+} from './platform';
 import type { AiDifficulty, GameConfig, MapShapeId, PlayerSetup } from './types';
 
 export interface MenuState {
@@ -110,6 +117,7 @@ export function mountMenu(
   syncPlayers(state);
   let tab: 'home' | 'match' | 'nations' | 'settings' = 'home';
   let modelSettings = loadModelSettings();
+  let platformPref: PlatformPreference = loadPlatformPreference();
 
   const el = document.createElement('div');
   el.className = 'menu-screen';
@@ -368,6 +376,18 @@ export function mountMenu(
       if (value !== 'custom' && modelInput) modelInput.value = value;
     });
 
+    el.querySelector<HTMLSelectElement>('[data-setting="provider"]')?.addEventListener('change', (e) => {
+      const value = (e.target as HTMLSelectElement).value;
+      const preset = PROVIDER_PRESETS.find((p) => p.id === value);
+      if (!preset) return;
+      const base = el.querySelector<HTMLInputElement>('[data-setting="baseUrl"]');
+      const model = el.querySelector<HTMLInputElement>('[data-setting="model"]');
+      const modelPreset = el.querySelector<HTMLSelectElement>('[data-setting="modelPreset"]');
+      if (base) base.value = preset.baseUrl;
+      if (model) model.value = preset.model;
+      if (modelPreset) modelPreset.value = preset.model;
+    });
+
     el.querySelector('[data-act="start"]')?.addEventListener('click', () => {
       el.querySelectorAll<HTMLInputElement>('[data-name]').forEach((input) => {
         const i = Number(input.dataset.name);
@@ -398,6 +418,24 @@ export function mountMenu(
     return `
       <div class="settings-list">
         <label class="settings-field">
+          <span>Версия интерфейса</span>
+          <select data-setting="platform">
+            <option value="auto" ${platformPref === 'auto' ? 'selected' : ''}>Авто</option>
+            <option value="android" ${platformPref === 'android' ? 'selected' : ''}>Android</option>
+            <option value="pc" ${platformPref === 'pc' ? 'selected' : ''}>ПК</option>
+          </select>
+        </label>
+        <label class="settings-field">
+          <span>Провайдер</span>
+          <select data-setting="provider">
+            ${PROVIDER_PRESETS.map((p) => {
+              const selected = modelSettings.baseUrl === p.baseUrl ? 'selected' : '';
+              return `<option value="${p.id}" ${selected}>${p.label}</option>`;
+            }).join('')}
+            <option value="custom" ${PROVIDER_PRESETS.some((p) => p.baseUrl === modelSettings.baseUrl) ? '' : 'selected'}>Другой</option>
+          </select>
+        </label>
+        <label class="settings-field">
           <span>API-ключ</span>
           <input type="password" data-setting="apiKey" autocomplete="off" spellcheck="false" placeholder="sk-..." />
         </label>
@@ -426,6 +464,12 @@ export function mountMenu(
     const key = el.querySelector<HTMLInputElement>('[data-setting="apiKey"]');
     const model = el.querySelector<HTMLInputElement>('[data-setting="model"]');
     const base = el.querySelector<HTMLInputElement>('[data-setting="baseUrl"]');
+    const platform = el.querySelector<HTMLSelectElement>('[data-setting="platform"]');
+    if (platform) {
+      platformPref = platform.value as PlatformPreference;
+      savePlatformPreference(platformPref);
+      applyPlatform();
+    }
     if (!key && !model && !base) return;
     modelSettings = {
       apiKey: key?.value ?? modelSettings.apiKey,
