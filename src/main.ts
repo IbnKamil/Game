@@ -8,6 +8,8 @@ import { runAiTurn } from './game/ai';
 import { runModelTurn } from './game/aiModel';
 import { Game } from './game/Game';
 import { clearMatch, hasSavedMatch, loadMatch, saveMatch } from './game/save';
+import { addDiplomacyMessage, exportDiplomacy, listDiplomacy, resetDiplomacy } from './game/diplomacy';
+import { applyPlatform } from './game/platform';
 import { defaultMenuState, mountMenu } from './game/menu';
 import { createMapRenderer } from './game/createMapRenderer';
 import type { MapRenderer } from './game/mapRenderer';
@@ -24,6 +26,8 @@ import {
   houseRankFromKind,
 } from './game/constants';
 import { defenseStrength } from './game/economy';
+
+applyPlatform();
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const menuState = defaultMenuState();
@@ -53,6 +57,7 @@ function startGame(config: GameConfig): void {
   hud.setVisible(true);
   game = new Game(config);
   game.saveTurnCheckpoint();
+  resetDiplomacy();
   openMatch();
 }
 
@@ -66,6 +71,7 @@ function resumeSavedGame(): void {
   menu.hide();
   hud.setVisible(true);
   game = new Game(saved.config, saved.state);
+  resetDiplomacy(saved.diplomacy);
   openMatch();
 }
 
@@ -93,7 +99,7 @@ function persistMatch(): void {
     return;
   }
   try {
-    saveMatch(game.config, game.exportSave());
+    saveMatch(game.config, game.exportSave(), exportDiplomacy());
   } catch (err) {
     console.error('Match save failed', err);
   }
@@ -123,7 +129,36 @@ function paintOverlay(): void {
 function render(): void {
   paint();
   if (game) hud.update(game);
+  refreshChat();
   persistMatch();
+}
+
+function refreshChat(): void {
+  if (!game) return;
+  const log = document.querySelector('#chatLog');
+  const target = document.querySelector('#chatTarget') as HTMLSelectElement | null;
+  if (!log || !target) return;
+  const human = game.players.find((p) => p.isHuman);
+  const names = new Map(game.players.map((p) => [p.id, p.name]));
+  const rows = listDiplomacy().filter((m) => !human || m.from === human.id || m.to === human.id);
+  log.innerHTML = rows.length
+    ? rows
+        .map(
+          (m) =>
+            `<div class="chat-line"><b>${names.get(m.from) ?? m.from}</b> → ${names.get(m.to) ?? m.to}: ${escapeHtml(m.text)}</div>`,
+        )
+        .join('')
+    : '<div class="chat-line">Пока нет сообщений. ИИ может написать вам сам.</div>';
+  const current = target.value;
+  target.innerHTML = game.players
+    .filter((p) => p.alive && (!human || p.id !== human.id))
+    .map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`)
+    .join('');
+  if ([...target.options].some((o) => o.value === current)) target.value = current;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function stopAi(): void {
@@ -165,7 +200,16 @@ async function scheduleAi(): Promise<void> {
     try {
       if (game.aiDifficultyFor(playerId) === 'model') {
         hud.update(game);
+        const before = listDiplomacy().length;
         await runModelTurn(game, playerId);
+        const human = game.players.find((p) => p.isHuman);
+        const incoming = listDiplomacy()
+          .slice(before)
+          .find((m) => human && m.to === human.id);
+        if (incoming) {
+          const from = game.players.find((p) => p.id === incoming.from);
+          game.message = `${from?.name ?? 'ИИ'}: ${incoming.text}`;
+        }
       } else {
         runAiTurn(game, playerId);
       }
@@ -236,6 +280,23 @@ hud.on({
     render();
   },
   menu: backToMenu,
+  toggleChat: () => {
+    const panel = document.querySelector('#chatPanel') as HTMLElement | null;
+    if (panel) panel.hidden = !panel.hidden;
+    refreshChat();
+  },
+  sendChat: () => {
+    if (!game) return;
+    const human = game.players.find((p) => p.isHuman && p.alive);
+    const target = document.querySelector('#chatTarget') as HTMLSelectElement | null;
+    const input = document.querySelector('#chatInput') as HTMLInputElement | null;
+    if (!human || !target || !input) return;
+    const to = Number(target.value);
+    if (!addDiplomacyMessage(game.turn, human.id, to, input.value, 'reply')) return;
+    input.value = '';
+    refreshChat();
+    persistMatch();
+  },
   summon: () => {
     game?.summonFromHouse();
     render();
@@ -327,6 +388,7 @@ function scheduleHud(): void {
     hudRaf = 0;
     if (game) {
       hud.update(game);
+      refreshChat();
       persistMatch();
     }
   });

@@ -49,12 +49,108 @@ body,
 .topbar {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  justify-content: flex-start;
+  gap: 0.28rem;
   min-height: 0;
-  padding: calc(0.18rem + env(safe-area-inset-top, 0px)) calc(0.4rem + env(safe-area-inset-right, 0px)) 0.18rem calc(0.4rem + env(safe-area-inset-left, 0px));
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  padding: calc(0.16rem + env(safe-area-inset-top, 0px)) calc(0.28rem + env(safe-area-inset-right, 0px)) 0.16rem calc(0.28rem + env(safe-area-inset-left, 0px));
   border-bottom: 1px solid var(--line);
   backdrop-filter: blur(10px);
   background: rgba(8, 20, 26, 0.45);
+}
+
+.end-turn-fab {
+  position: absolute;
+  right: calc(var(--sidebar-w, 228px) + 0.7rem + env(safe-area-inset-right, 0px));
+  top: calc(var(--topbar-h, 42px) + 0.5rem);
+  z-index: 7;
+  min-width: 8.4rem;
+  min-height: 52px;
+  padding: 0.55rem 1rem;
+  font-size: 1.02rem;
+  border-radius: 14px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+}
+
+.shell.panel-collapsed .end-turn-fab,
+.shell.panel-collapsed .chat-panel {
+  right: calc(0.7rem + env(safe-area-inset-right, 0px));
+}
+
+.chat-panel {
+  position: absolute;
+  right: calc(var(--sidebar-w, 228px) + 0.7rem + env(safe-area-inset-right, 0px));
+  top: calc(var(--topbar-h, 42px) + 4.3rem);
+  z-index: 8;
+  width: min(340px, calc(100vw - 1.4rem));
+  max-height: min(62vh, 420px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.55rem;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(8, 20, 26, 0.94);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+}
+
+.chat-panel[hidden] {
+  display: none !important;
+}
+
+.chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.chat-log {
+  overflow: auto;
+  flex: 1 1 auto;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+}
+
+.chat-line {
+  padding: 0.35rem 0.45rem;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.chat-line b {
+  color: var(--accent-2);
+}
+
+.chat-compose {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.3rem;
+  flex: 0 0 auto;
+}
+
+.chat-compose input,
+.chat-compose select,
+.settings-field input,
+.settings-field select {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.chat-compose input,
+.chat-compose select {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 0.4rem 0.5rem;
+  font-family: var(--font);
 }
 
 .status {
@@ -655,7 +751,7 @@ button.wide {
   }
 
   .top-actions {
-    margin-left: auto;
+    margin-left: 0;
     gap: 0.18rem;
     flex-shrink: 0;
   }
@@ -675,6 +771,68 @@ button.wide {
   .stat-chip {
     min-width: 26px;
     padding: 0.04rem 0.12rem;
+  }
+}
+
+html[data-platform='android'] .status .pill {
+  max-width: 6.4rem;
+}
+
+html[data-platform='android'] .top-icon-btn {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+
+html[data-platform='android'] .stat-chip {
+  min-width: 24px;
+  padding: 0.02rem 0.1rem;
+}
+
+html[data-platform='android'] .command-strip {
+  gap: 0.22rem;
+}
+
+html[data-platform='android'] .shell {
+  --sidebar-w: 196px;
+}
+
+html[data-platform='android'] .end-turn-fab {
+  min-width: 8.8rem;
+  min-height: 54px;
+  font-size: 1.05rem;
+}
+
+html[data-platform='pc'] .shell {
+  --sidebar-w: 260px;
+}
+
+html[data-platform='pc'] .main {
+  grid-template-columns: minmax(0, 1fr) 260px;
+}
+
+html[data-platform='pc'] .top-icon-btn {
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+}
+
+html[data-platform='pc'] .end-turn-fab {
+  min-width: 9.2rem;
+  min-height: 48px;
+}
+
+html[data-platform='pc'] .sidebar {
+  width: 260px;
+  max-width: 260px;
+}
+
+@media (max-width: 960px) and (orientation: portrait) {
+  .end-turn-fab,
+  .chat-panel,
+  .shell.panel-collapsed .end-turn-fab,
+  .shell.panel-collapsed .chat-panel {
+    right: calc(0.7rem + env(safe-area-inset-right, 0px));
   }
 }
 

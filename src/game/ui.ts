@@ -37,12 +37,25 @@ export function mountHud(root: HTMLElement): {
         <div class="status" id="statusLine"></div>
         <div class="command-strip" id="commandStrip"></div>
         <div class="top-actions">
+          <button type="button" data-act="toggle-chat" title="Переписка">Чат</button>
           <button type="button" data-act="toggle-panel" title="Панель действий">☰</button>
           <button type="button" data-act="undo" title="Ctrl+Z">↩</button>
-          <button type="button" data-act="end" class="primary">Ход</button>
           <button type="button" class="menu-btn" data-act="menu">Меню</button>
         </div>
       </header>
+      <button type="button" class="end-turn-fab primary" data-act="end">Следующий ход</button>
+      <div class="chat-panel" id="chatPanel" hidden>
+        <div class="chat-head">
+          <strong>Переписка</strong>
+          <button type="button" data-act="toggle-chat" aria-label="Закрыть чат">×</button>
+        </div>
+        <div class="chat-log" id="chatLog"></div>
+        <div class="chat-compose">
+          <select id="chatTarget" aria-label="Кому"></select>
+          <input id="chatInput" type="text" maxlength="280" placeholder="Сообщение или ответ" />
+          <button type="button" class="primary" data-act="send-chat">Отправить</button>
+        </div>
+      </div>
       <div class="main">
         <div class="map-viewport" id="mapViewport">
           <div class="map-world" id="mapWorld">
@@ -82,6 +95,8 @@ export function mountHud(root: HTMLElement): {
     if (act === 'end') handlers.endTurn?.();
     if (act === 'undo') handlers.undo?.();
     if (act === 'menu') handlers.menu?.();
+    if (act === 'toggle-chat') handlers.toggleChat?.();
+    if (act === 'send-chat') handlers.sendChat?.();
     if (act === 'toggle-panel') {
       shell.classList.toggle('panel-collapsed');
       window.dispatchEvent(new Event('map-relayout'));
@@ -204,8 +219,12 @@ export function mountHud(root: HTMLElement): {
 
     panel.innerHTML = html;
 
+    const endBtn = shell.querySelector('.end-turn-fab') as HTMLButtonElement;
+    endBtn.disabled = !game.currentPlayer().isHuman || !!game.winnerId;
+
     const topbar = shell.querySelector('.topbar') as HTMLElement;
     const h = topbar.offsetHeight;
+    shell.style.setProperty('--topbar-h', `${h}px`);
     if (h !== lastTopbarH) {
       lastTopbarH = h;
       window.dispatchEvent(new Event('map-relayout'));
@@ -443,4 +462,6 @@ interface HudHandlers {
   recruit?: (rank: UnitRank) => void;
   sendMoney?: (allyId: number, amount: number) => void;
   giftUnit?: (allyId: number) => void;
+  toggleChat?: () => void;
+  sendChat?: () => void;
 }
