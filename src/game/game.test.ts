@@ -7,6 +7,7 @@ import { Game } from './Game';
 import { hexNeighbors } from './hex';
 import { HEX_BASE_HEIGHT, hexToWorld, hexTopY, worldToHex } from './hex3d';
 import { menuToConfig, defaultMenuState, syncPlayers } from './menu';
+import { parseOrientationPreference } from './orientation';
 import { cellKey, type GameConfig, type Unit } from './types';
 
 function makeGame(seed = 42): Game {
@@ -20,6 +21,16 @@ function makeGame(seed = 42): Game {
   };
   return new Game(config);
 }
+
+describe('Orientation preference', () => {
+  it('keeps auto, portrait, and landscape, and falls back to auto', () => {
+    expect(parseOrientationPreference('portrait')).toBe('portrait');
+    expect(parseOrientationPreference('landscape')).toBe('landscape');
+    expect(parseOrientationPreference('auto')).toBe('auto');
+    expect(parseOrientationPreference('diagonal')).toBe('auto');
+    expect(parseOrientationPreference(null)).toBe('auto');
+  });
+});
 
 describe('Hex 3D helpers', () => {
   it('maps axial hexes to world XZ and back', () => {

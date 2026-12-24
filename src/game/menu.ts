@@ -26,6 +26,12 @@ import {
   saveModelSettings,
 } from './settings';
 import {
+  applyOrientationPreference,
+  loadOrientationPreference,
+  saveOrientationPreference,
+  type OrientationPreference,
+} from './orientation';
+import {
   applyPlatform,
   loadPlatformPreference,
   savePlatformPreference,
@@ -118,6 +124,7 @@ export function mountMenu(
   let tab: 'home' | 'match' | 'nations' | 'settings' = 'home';
   let modelSettings = loadModelSettings();
   let platformPref: PlatformPreference = loadPlatformPreference();
+  let orientationPref: OrientationPreference = loadOrientationPreference();
 
   const el = document.createElement('div');
   el.className = 'menu-screen';
@@ -376,6 +383,13 @@ export function mountMenu(
       if (value !== 'custom' && modelInput) modelInput.value = value;
     });
 
+    el.querySelector<HTMLSelectElement>('[data-setting="orientation"]')?.addEventListener('change', (e) => {
+      const value = (e.target as HTMLSelectElement).value as OrientationPreference;
+      orientationPref = value === 'portrait' || value === 'landscape' ? value : 'auto';
+      saveOrientationPreference(orientationPref);
+      void applyOrientationPreference(orientationPref);
+    });
+
     el.querySelector<HTMLSelectElement>('[data-setting="provider"]')?.addEventListener('change', (e) => {
       const value = (e.target as HTMLSelectElement).value;
       const preset = PROVIDER_PRESETS.find((p) => p.id === value);
@@ -426,6 +440,14 @@ export function mountMenu(
           </select>
         </label>
         <label class="settings-field">
+          <span>Ориентация</span>
+          <select data-setting="orientation">
+            <option value="auto" ${orientationPref === 'auto' ? 'selected' : ''}>Авто</option>
+            <option value="portrait" ${orientationPref === 'portrait' ? 'selected' : ''}>Вертикальная</option>
+            <option value="landscape" ${orientationPref === 'landscape' ? 'selected' : ''}>Горизонтальная</option>
+          </select>
+        </label>
+        <label class="settings-field">
           <span>Провайдер</span>
           <select data-setting="provider">
             ${PROVIDER_PRESETS.map((p) => {
@@ -469,6 +491,13 @@ export function mountMenu(
       platformPref = platform.value as PlatformPreference;
       savePlatformPreference(platformPref);
       applyPlatform();
+    }
+    const orientation = el.querySelector<HTMLSelectElement>('[data-setting="orientation"]');
+    if (orientation) {
+      const value = orientation.value;
+      orientationPref = value === 'portrait' || value === 'landscape' ? value : 'auto';
+      saveOrientationPreference(orientationPref);
+      void applyOrientationPreference(orientationPref);
     }
     if (!key && !model && !base) return;
     modelSettings = {

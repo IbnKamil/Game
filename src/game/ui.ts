@@ -14,6 +14,15 @@ import { calcIncome, calcUpkeep, farmCost, netIncome } from './economy';
 import type { Game } from './Game';
 import type { SelectionMode, UnitRank } from './types';
 
+function syncPortraitDock(shell: HTMLElement): void {
+  const sidebar = shell.querySelector('#sidebar') as HTMLElement | null;
+  if (!sidebar || shell.classList.contains('panel-collapsed')) {
+    shell.style.setProperty('--sidebar-h', '0px');
+    return;
+  }
+  shell.style.setProperty('--sidebar-h', `${Math.round(sidebar.getBoundingClientRect().height)}px`);
+}
+
 const UNIT_ICON: Record<UnitRank, string> = {
   1: '/militia.png',
   2: '/soldier.png',
@@ -99,6 +108,7 @@ export function mountHud(root: HTMLElement): {
     if (act === 'send-chat') handlers.sendChat?.();
     if (act === 'toggle-panel') {
       shell.classList.toggle('panel-collapsed');
+      syncPortraitDock(shell);
       window.dispatchEvent(new Event('map-relayout'));
     }
     if (act === 'summon') handlers.summon?.();
@@ -225,6 +235,7 @@ export function mountHud(root: HTMLElement): {
     const topbar = shell.querySelector('.topbar') as HTMLElement;
     const h = topbar.offsetHeight;
     shell.style.setProperty('--topbar-h', `${h}px`);
+    requestAnimationFrame(() => syncPortraitDock(shell));
     if (h !== lastTopbarH) {
       lastTopbarH = h;
       window.dispatchEvent(new Event('map-relayout'));

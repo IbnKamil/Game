@@ -827,13 +827,135 @@ html[data-platform='pc'] .sidebar {
   max-width: 260px;
 }
 
-@media (max-width: 960px) and (orientation: portrait) {
-  .end-turn-fab,
-  .chat-panel,
-  .shell.panel-collapsed .end-turn-fab,
-  .shell.panel-collapsed .chat-panel {
-    right: calc(0.7rem + env(safe-area-inset-right, 0px));
-  }
+html[data-orientation='portrait'] .shell {
+  --sidebar-h: min(32vh, 260px);
+  --dock-gap: 0.55rem;
+}
+
+html[data-orientation='portrait'] .topbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'status actions'
+    'strip strip';
+  align-items: center;
+  gap: 0.28rem 0.4rem;
+  padding-bottom: 0.32rem;
+}
+
+html[data-orientation='portrait'] .status {
+  grid-area: status;
+}
+
+html[data-orientation='portrait'] .status .pill,
+html[data-orientation='portrait'][data-platform='android'] .status .pill {
+  max-width: min(52vw, 13rem);
+}
+
+html[data-orientation='portrait'] .top-actions {
+  grid-area: actions;
+}
+
+html[data-orientation='portrait'] .command-strip {
+  grid-area: strip;
+  width: 100%;
+  padding: 0.08rem 0 0.04rem;
+}
+
+html[data-orientation='portrait'] .top-actions button {
+  min-height: 36px;
+  padding: 0.28rem 0.55rem;
+  font-size: 0.82rem;
+}
+
+html[data-orientation='portrait'] .top-icon-btn,
+html[data-orientation='portrait'][data-platform='android'] .top-icon-btn,
+html[data-orientation='portrait'][data-platform='pc'] .top-icon-btn {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+}
+
+html[data-orientation='portrait'] .stat-chip {
+  min-width: 34px;
+  padding: 0.12rem 0.22rem;
+}
+
+html[data-orientation='portrait'] .main,
+html[data-orientation='portrait'][data-platform='pc'] .main,
+html[data-orientation='portrait'][data-platform='android'] .main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+html[data-orientation='portrait'] .sidebar,
+html[data-orientation='portrait'][data-platform='pc'] .sidebar,
+html[data-orientation='portrait'][data-platform='android'] .sidebar {
+  width: 100%;
+  max-width: none;
+  max-height: var(--sidebar-h);
+  border-left: none;
+  border-top: 1px solid var(--line);
+  padding: 0.45rem 0.65rem calc(0.55rem + env(safe-area-inset-bottom, 0px));
+}
+
+html[data-orientation='portrait'] .players {
+  display: flex;
+  gap: 0.35rem;
+  overflow-x: auto;
+  padding-bottom: 0.15rem;
+}
+
+html[data-orientation='portrait'] .players li {
+  flex: 0 0 auto;
+  min-width: 9.5rem;
+  padding: 0.35rem 0.45rem;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+html[data-orientation='portrait'] .side-menu-btn,
+html[data-orientation='portrait'] .sidebar button {
+  min-height: 40px;
+}
+
+html[data-orientation='portrait'] .end-turn-fab,
+html[data-orientation='portrait'] .shell.panel-collapsed .end-turn-fab {
+  left: 0.7rem;
+  right: 0.7rem;
+  top: auto;
+  bottom: calc(var(--sidebar-h) + var(--dock-gap) + env(safe-area-inset-bottom, 0px));
+  width: auto;
+  min-width: 0;
+  min-height: 52px;
+  transform: none;
+}
+
+html[data-orientation='portrait'] .shell.panel-collapsed .end-turn-fab {
+  bottom: calc(0.7rem + env(safe-area-inset-bottom, 0px));
+}
+
+html[data-orientation='portrait'] .chat-panel,
+html[data-orientation='portrait'] .shell.panel-collapsed .chat-panel {
+  left: 0.55rem;
+  right: 0.55rem;
+  top: auto;
+  bottom: calc(var(--sidebar-h) + 4.3rem + env(safe-area-inset-bottom, 0px));
+  width: auto;
+  max-height: min(46vh, 340px);
+}
+
+html[data-orientation='portrait'] .shell.panel-collapsed .chat-panel {
+  bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+html[data-orientation='portrait'] .menu-card {
+  width: min(720px, 100%);
+  max-height: calc(100dvh - 1.2rem);
+}
+
+html[data-orientation='portrait'] .settings-field select,
+html[data-orientation='portrait'] .settings-field input {
+  min-height: 44px;
 }
 
 @media (max-width: 960px) and (orientation: landscape) {
