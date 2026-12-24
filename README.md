@@ -34,7 +34,7 @@ npm run desktop        # сборка + окно Electron
 npm run desktop:dev    # hot-reload через Vite
 ```
 
-**Windows:** распакуйте `Дистрикт-*-windows.zip` и запустите `Дистрикт.exe`.  
+**Windows:** распакуйте `Дистрикт-*-windows.zip` в короткую папку, например `C:\Distrikt`, и запустите `Distrikt.exe`.  
 **Linux:** скачайте `.AppImage`, затем `chmod +x *.AppImage` и запустите.  
 **macOS:** откройте `.dmg` (собирается на Mac).
 
