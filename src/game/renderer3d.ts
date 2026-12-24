@@ -52,6 +52,10 @@ export class Renderer3D implements MapRenderer {
   private color = new THREE.Color();
   private ownerTint = new THREE.Color();
   private textures = new Map<string, THREE.Texture>();
+  private propMaterials = new Map<string, THREE.MeshBasicMaterial>();
+  private ringMaterials = new Map<string, THREE.MeshBasicMaterial>();
+  private propGeometry = new THREE.PlaneGeometry(1, 1);
+  private ringGeometry = new THREE.RingGeometry(0.22, 0.3, 16);
   private loader = new THREE.TextureLoader();
 
   private target = new THREE.Vector3();
@@ -68,7 +72,6 @@ export class Renderer3D implements MapRenderer {
   private cellsRef: Record<string, HexCell> | null = null;
   private raf = 0;
   private disposed = false;
-  private timer = new THREE.Timer();
 
   constructor(viewport: HTMLElement) {
     this.viewport = viewport;
@@ -82,12 +85,11 @@ export class Renderer3D implements MapRenderer {
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
+      antialias: false,
       alpha: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.setPixelRatio(1);
+    this.renderer.shadowMap.enabled = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setClearColor(0x143542, 1);
 
@@ -100,8 +102,7 @@ export class Renderer3D implements MapRenderer {
     this.scene.add(hemi);
     this.sun = new THREE.DirectionalLight(0xfff1d0, 1.15);
     this.sun.position.set(18, 28, 12);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.castShadow = false;
     this.sun.shadow.camera.near = 2;
     this.sun.shadow.camera.far = 120;
     this.sun.shadow.bias = -0.0008;
@@ -111,7 +112,7 @@ export class Renderer3D implements MapRenderer {
     this.scene.add(this.props);
     this.resize();
     this.applyCamera();
-    this.loop();
+    this.requestRender();
   }
 
   resize(): void {
@@ -122,6 +123,7 @@ export class Renderer3D implements MapRenderer {
     this.canvas.style.height = '100%';
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.requestRender();
   }
 
   centerOnMap(game: Game): void {
@@ -216,15 +218,17 @@ export class Renderer3D implements MapRenderer {
     this.lastOverlayKey = key;
     this.rebuildHighlights(game);
     const propsKey = `${game.terrainRevision}|${game.unitsRevision}|${this.cacheOwnerSig}|${this.cells.length}`;
-    if (force || propsKey !== this.lastPropsKey) {
+    if (propsKey !== this.lastPropsKey) {
       this.lastPropsKey = propsKey;
       this.rebuildProps(game);
     }
+    this.requestRender();
   }
 
   dispose(): void {
     this.disposed = true;
     if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
     this.clearProps();
     this.disposeMesh(this.terrain);
     this.disposeMesh(this.pickMesh);
@@ -241,23 +245,26 @@ export class Renderer3D implements MapRenderer {
     }
     for (const tex of this.textures.values()) tex.dispose();
     this.textures.clear();
+    for (const mat of this.propMaterials.values()) mat.dispose();
+    this.propMaterials.clear();
+    for (const mat of this.ringMaterials.values()) mat.dispose();
+    this.ringMaterials.clear();
+    this.propGeometry.dispose();
+    this.ringGeometry.dispose();
     this.renderer.dispose();
     this.canvas.remove();
     const world = this.viewport.querySelector('#mapWorld') as HTMLElement | null;
     if (world) world.hidden = false;
   }
 
-  private loop = (): void => {
-    if (this.disposed) return;
-    this.raf = requestAnimationFrame(this.loop);
-    this.timer.update();
-    const t = this.timer.getElapsed();
-    if (this.water) {
-      const mat = this.water.material as THREE.MeshStandardMaterial;
-      mat.opacity = 0.78 + Math.sin(t * 0.7) * 0.04;
-    }
-    this.renderer.render(this.scene, this.camera);
-  };
+  private requestRender(): void {
+    if (this.disposed || this.raf) return;
+    this.raf = requestAnimationFrame(() => {
+      this.raf = 0;
+      if (this.disposed) return;
+      this.renderer.render(this.scene, this.camera);
+    });
+  }
 
   private applyCamera(): void {
     const sinPhi = Math.sin(this.phi);
@@ -269,6 +276,7 @@ export class Renderer3D implements MapRenderer {
     this.camera.lookAt(this.target);
     this.sun.target.position.copy(this.target);
     this.sun.position.set(this.target.x + 18, 28, this.target.z + 12);
+    this.requestRender();
   }
 
   private updateShadowFrustum(): void {
@@ -338,14 +346,12 @@ export class Renderer3D implements MapRenderer {
 
     const prism = new THREE.CylinderGeometry(HEX_R, HEX_R, 1, 6, 1, false, Math.PI / 2);
     prism.translate(0, 0.5, 0);
-    const mat = new THREE.MeshStandardMaterial({
-      roughness: 0.82,
-      metalness: 0.04,
+    const mat = new THREE.MeshLambertMaterial({
       flatShading: true,
     });
     this.terrain = new THREE.InstancedMesh(prism, mat, n);
-    this.terrain.castShadow = true;
-    this.terrain.receiveShadow = true;
+    this.terrain.castShadow = false;
+    this.terrain.receiveShadow = false;
     this.terrain.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
     const pickGeo = new THREE.CylinderGeometry(HEX_R, HEX_R, 0.04, 6, 1, false, Math.PI / 2);
@@ -464,17 +470,15 @@ export class Renderer3D implements MapRenderer {
     }
     const size = Math.max(480, this.mapRadius * 28);
     const geo = new THREE.CircleGeometry(size, 72);
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshLambertMaterial({
       color: 0x1b6f86,
-      roughness: 0.28,
-      metalness: 0.18,
       transparent: true,
       opacity: 0.82,
     });
     this.water = new THREE.Mesh(geo, mat);
     this.water.rotation.x = -Math.PI / 2;
     this.water.position.set(this.target.x, WATER_Y, this.target.z);
-    this.water.receiveShadow = true;
+    this.water.receiveShadow = false;
     this.scene.add(this.water);
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.near = Math.max(36, this.mapRadius * 2.4);
@@ -518,6 +522,13 @@ export class Renderer3D implements MapRenderer {
     this.clearProps();
     const ownerColors = new Map<number, string>();
     for (const p of game.players) ownerColors.set(p.id, p.color);
+    const batches = new Map<string, PropInstance[]>();
+    const addProp = (url: string, x: number, y: number, z: number, scale: number, opacity = 1) => {
+      const list = batches.get(url);
+      const item = { x, y, z, scale, opacity };
+      if (list) list.push(item);
+      else batches.set(url, [item]);
+    };
 
     for (const cell of this.cells) {
       const { x, z } = hexToWorld(cell.q, cell.r);
@@ -530,16 +541,12 @@ export class Renderer3D implements MapRenderer {
           [-0.26, 0.18, 0.48],
         ];
         for (const [ox, oz, scale] of groves) {
-          const spr = this.makeSprite(forestSpriteUrl(), scale, scale);
-          spr.position.set(x + ox, y + scale * 0.42, z + oz);
-          this.props.add(spr);
+          addProp(forestSpriteUrl(), x + ox, y + scale * 0.42, z + oz, scale);
         }
       }
       if (cell.building) {
         const size = buildingScale(cell.building);
-        const spr = this.makeSprite(buildingSpriteUrl(cell.building), size, size);
-        spr.position.set(x, y + size * 0.42, z);
-        this.props.add(spr);
+        addProp(buildingSpriteUrl(cell.building), x, y + size * 0.42, z, size);
         if (cell.training) {
           const badge = this.makeTextSprite(String(cell.training.turnsLeft));
           badge.position.set(x + 0.38, y + size * 0.85, z);
@@ -550,21 +557,14 @@ export class Renderer3D implements MapRenderer {
         const team = ownerColors.get(cell.unit.owner) ?? '#212529';
         const rank = cell.unit.rank as UnitRank;
         const uy = cell.building ? y + 0.72 : y + 0.48;
+        const opacity = cell.unit.moved ? 0.55 : 1;
         if (rank === 3) {
-          const truck = this.makeSprite(guntruckSpriteUrl(), 0.7, 0.7);
-          truck.position.set(x + 0.18, uy - 0.06, z + 0.12);
-          truck.material.opacity = cell.unit.moved ? 0.55 : 1;
-          this.props.add(truck);
+          addProp(guntruckSpriteUrl(), x + 0.18, uy - 0.06, z + 0.12, 0.7, opacity);
         }
-        const spr = this.makeSprite(unitSpriteUrl(rank), rank === 4 ? 0.95 : 0.72, rank === 4 ? 0.95 : 0.72);
-        spr.position.set(x, uy, z);
-        spr.material.opacity = cell.unit.moved ? 0.55 : 1;
-        this.props.add(spr);
+        const unitScale = rank === 4 ? 0.95 : 0.72;
+        addProp(unitSpriteUrl(rank), x, uy, z, unitScale, opacity);
 
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(0.22, 0.3, 16),
-          new THREE.MeshBasicMaterial({ color: team, side: THREE.DoubleSide }),
-        );
+        const ring = new THREE.Mesh(this.ringGeometry, this.ringMaterial(team));
         ring.rotation.x = -Math.PI / 2;
         ring.position.set(x, y + 0.035, z);
         this.props.add(ring);
@@ -577,19 +577,84 @@ export class Renderer3D implements MapRenderer {
         }
       }
     }
+
+    for (const [url, items] of batches) this.props.add(this.makePropBatch(url, items));
   }
 
-  private makeSprite(url: string, w: number, h: number): THREE.Sprite {
-    const tex = this.texture(url);
-    const mat = new THREE.SpriteMaterial({
-      map: tex,
+  private makePropBatch(url: string, items: PropInstance[]): THREE.InstancedMesh {
+    const geometry = this.propGeometry.clone();
+    const opacity = new Float32Array(items.length);
+    const mesh = new THREE.InstancedMesh(geometry, this.propMaterial(url), items.length);
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
+      this.dummy.position.set(item.x, item.y, item.z);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(item.scale, item.scale, 1);
+      this.dummy.updateMatrix();
+      mesh.setMatrixAt(i, this.dummy.matrix);
+      opacity[i] = item.opacity;
+    }
+    geometry.setAttribute('aOpacity', new THREE.InstancedBufferAttribute(opacity, 1));
+    mesh.instanceMatrix.needsUpdate = true;
+    return mesh;
+  }
+
+  private propMaterial(url: string): THREE.MeshBasicMaterial {
+    const hit = this.propMaterials.get(url);
+    if (hit) return hit;
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.texture(url),
       transparent: true,
       depthWrite: false,
+      side: THREE.DoubleSide,
+      alphaTest: 0.08,
     });
-    const spr = new THREE.Sprite(mat);
-    spr.scale.set(w, h, 1);
-    spr.castShadow = false;
-    return spr;
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          attribute float aOpacity;
+          varying float vOpacity;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vOpacity = aOpacity;`,
+        )
+        .replace(
+          '#include <project_vertex>',
+          `vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          float sx = length(instanceMatrix[0].xyz);
+          float sy = length(instanceMatrix[1].xyz);
+          mvPosition.xy += transformed.xy * vec2(sx, sy);
+          gl_Position = projectionMatrix * mvPosition;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying float vOpacity;`,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `diffuseColor.a *= vOpacity;
+          #include <opaque_fragment>`,
+        );
+    };
+    mat.customProgramCacheKey = () => 'distrikt-prop-billboard';
+    this.propMaterials.set(url, mat);
+    return mat;
+  }
+
+  private ringMaterial(color: string): THREE.MeshBasicMaterial {
+    const hit = this.ringMaterials.get(color);
+    if (hit) return hit;
+    const mat = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+    this.ringMaterials.set(color, mat);
+    return mat;
   }
 
   private makeTextSprite(text: string): THREE.Sprite {
@@ -635,6 +700,7 @@ export class Renderer3D implements MapRenderer {
       ctx.putImageData(data, 0, 0);
       loaded.image = canvas as unknown as HTMLImageElement;
       loaded.needsUpdate = true;
+      this.requestRender();
     });
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
@@ -669,13 +735,12 @@ export class Renderer3D implements MapRenderer {
   private clearProps(): void {
     for (const child of [...this.props.children]) {
       this.props.remove(child);
-      if (child instanceof THREE.Sprite) {
+      if (child instanceof THREE.InstancedMesh) {
+        child.geometry.dispose();
+      } else if (child instanceof THREE.Sprite) {
         const map = child.material.map;
         if (child.userData.ephemeral && map) map.dispose();
         child.material.dispose();
-      } else if (child instanceof THREE.Mesh) {
-        child.geometry.dispose();
-        (child.material as THREE.Material).dispose();
       }
     }
   }
@@ -690,6 +755,14 @@ export class Renderer3D implements MapRenderer {
 
 function overlayStateKey(game: Game): string {
   return `${game.ui.mode}|${game.ui.selectedKey}|${game.ui.hoverKey}|${game.terrainRevision}|${game.unitsRevision}`;
+}
+
+interface PropInstance {
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  opacity: number;
 }
 
 function buildingScale(kind: BuildingKind): number {

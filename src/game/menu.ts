@@ -258,7 +258,7 @@ export function mountMenu(
       tab === 'home'
         ? `
         <div class="menu-hero">
-          <img class="menu-icon" src="/icon.png" alt="" width="88" height="88" />
+          <img class="menu-icon" src="./icon.png" alt="" width="88" height="88" />
           <div class="menu-brand">Дистрикт</div>
           <p class="menu-lead">Война государств на гексагональной карте</p>
         </div>

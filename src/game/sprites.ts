@@ -303,11 +303,11 @@ type BuildingSpriteId =
 type TerrainSpriteId = 'forest';
 
 const UNIT_SPRITE_SRC: Record<UnitSpriteId, string> = {
-  militia: '/militia.png',
-  soldier: '/soldier.png',
-  specops: '/specops.png',
-  guntruck: '/guntruck.png',
-  t90: '/t90-tank.png',
+  militia: './militia.png',
+  soldier: './soldier.png',
+  specops: './specops.png',
+  guntruck: './guntruck.png',
+  t90: './t90-tank.png',
 };
 
 export function unitSpriteUrl(rank: UnitRank): string {
@@ -330,18 +330,18 @@ export function forestSpriteUrl(): string {
 }
 
 const BUILDING_SPRITE_SRC: Record<BuildingSpriteId, string> = {
-  castle: '/castle.png',
-  farm: '/farm.png',
-  tower: '/firepoint.png',
-  strongTower: '/defense-line.png',
-  house1: '/house1.png',
-  house2: '/house2.png',
-  house3: '/house3.png',
-  house4: '/house4.png',
+  castle: './castle.png',
+  farm: './farm.png',
+  tower: './firepoint.png',
+  strongTower: './defense-line.png',
+  house1: './house1.png',
+  house2: './house2.png',
+  house3: './house3.png',
+  house4: './house4.png',
 };
 
 const TERRAIN_SPRITE_SRC: Record<TerrainSpriteId, string> = {
-  forest: '/forest.png',
+  forest: './forest.png',
 };
 
 /** Map draw size for isometric building portraits. */

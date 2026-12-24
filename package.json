@@ -47,7 +47,8 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/**/*"
     ],
     "asar": true,
     "linux": {
@@ -58,6 +59,7 @@
       "artifactName": "${productName}-${version}.${ext}"
     },
     "win": {
+      "executableName": "Distrikt",
       "target": [
         {
           "target": "zip",
