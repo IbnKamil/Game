@@ -2,6 +2,7 @@ import { cellKey, type GameConfig, type HexCell, type Player } from './types';
 import {
   DEFAULT_FOREST_DENSITY,
   PLAYER_COLORS,
+  START_HEX_COUNT,
   clampForestDensity,
   defaultPlayerSetup,
 } from './constants';
@@ -55,6 +56,7 @@ export function generateMap(config: GameConfig): {
       tree: false,
       palm: false,
       training: null,
+      buildTurnsLeft: 0,
       elevation: hexElevation(q, r, config.seed),
     };
   }
@@ -128,71 +130,75 @@ function placeStartingProvinces(
     minSeparation = Math.max(3, Math.floor(config.mapRadius * 0.35));
   }
 
+  const forest = keys.map((key) => ({
+    key,
+    tree: cells[key]!.tree,
+    palm: cells[key]!.palm,
+  }));
+
+  for (let size = START_HEX_COUNT; size >= 1; size--) {
+    restoreNeutralLand(cells, forest);
+    if (tryPlaceEqualStarts(cells, players, rng, keys, minSeparation, size, false)) return;
+    restoreNeutralLand(cells, forest);
+    if (tryPlaceEqualStarts(cells, players, rng, keys, 1, size, true)) return;
+  }
+}
+
+function restoreNeutralLand(
+  cells: Record<string, HexCell>,
+  forest: { key: string; tree: boolean; palm: boolean }[],
+): void {
+  for (const item of forest) {
+    const cell = cells[item.key]!;
+    cell.owner = 0;
+    cell.building = null;
+    cell.tree = item.tree;
+    cell.palm = item.palm;
+  }
+}
+
+function tryPlaceEqualStarts(
+  cells: Record<string, HexCell>,
+  players: Player[],
+  rng: () => number,
+  keys: string[],
+  minSeparation: number,
+  size: number,
+  relax: boolean,
+): boolean {
   const starts: string[] = [];
+  const attempts = relax ? 120 : 220;
 
-  for (let pi = 0; pi < players.length; pi++) {
-    const player = players[pi]!;
+  for (const player of players) {
     let placed = false;
-
-    for (let attempt = 0; attempt < 220 && !placed; attempt++) {
+    for (let attempt = 0; attempt < attempts && !placed; attempt++) {
       const key = keys[Math.floor(rng() * keys.length)];
       if (!key) continue;
       const cell = cells[key];
       if (!cell || cell.owner !== 0) continue;
 
-      const { q, r } = cell;
       const tooClose = starts.some((s) => {
         const [sq, sr] = s.split(',').map(Number);
-        return hexDistance({ q, r }, { q: sq, r: sr }) < minSeparation;
+        return hexDistance({ q: cell.q, r: cell.r }, { q: sq, r: sr }) < minSeparation;
       });
       if (tooClose) continue;
 
-      const blob = growBlob(cells, q, r, 3 + Math.floor(rng() * 3), rng);
-      if (blob.length < 3) continue;
+      const blob = growBlob(cells, cell.q, cell.r, size, rng);
+      if (blob.length !== size) continue;
 
       for (const bk of blob) {
-        const c = cells[bk];
-        c.owner = player.id;
-        c.tree = false;
-        c.palm = false;
+        const owned = cells[bk]!;
+        owned.owner = player.id;
+        owned.tree = false;
+        owned.palm = false;
       }
-
-      const capital = cells[blob[0]];
-      capital.building = 'castle';
-      starts.push(blob[0]);
+      cells[blob[0]!]!.building = 'castle';
+      starts.push(blob[0]!);
       placed = true;
     }
-
-    if (!placed) {
-      // Relax separation
-      for (let attempt = 0; attempt < 80 && !placed; attempt++) {
-        const key = keys[Math.floor(rng() * keys.length)];
-        const cell = cells[key];
-        if (!cell || cell.owner !== 0) continue;
-        const blob = growBlob(cells, cell.q, cell.r, 3, rng);
-        if (blob.length < 2) continue;
-        for (const bk of blob) {
-          cells[bk].owner = player.id;
-          cells[bk].tree = false;
-          cells[bk].palm = false;
-        }
-        cells[blob[0]].building = 'castle';
-        starts.push(blob[0]);
-        placed = true;
-      }
-    }
-
-    if (!placed) {
-      const free = keys.find((k) => cells[k].owner === 0);
-      if (free) {
-        const c = cells[free];
-        c.owner = player.id;
-        c.building = 'castle';
-        c.tree = false;
-        starts.push(free);
-      }
-    }
+    if (!placed) return false;
   }
+  return true;
 }
 
 function growBlob(

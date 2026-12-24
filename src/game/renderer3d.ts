@@ -547,8 +547,9 @@ export class Renderer3D implements MapRenderer {
       if (cell.building) {
         const size = buildingScale(cell.building);
         addProp(buildingSpriteUrl(cell.building), x, y + size * 0.42, z, size);
-        if (cell.training) {
-          const badge = this.makeTextSprite(String(cell.training.turnsLeft));
+        const badgeTurns = cell.training?.turnsLeft ?? ((cell.buildTurnsLeft ?? 0) > 0 ? cell.buildTurnsLeft : 0);
+        if (badgeTurns > 0) {
+          const badge = this.makeTextSprite(String(badgeTurns));
           badge.position.set(x + 0.38, y + size * 0.85, z);
           this.props.add(badge);
         }

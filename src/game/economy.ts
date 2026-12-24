@@ -7,6 +7,7 @@ import {
   STARTING_MONEY,
   UNIT_UPKEEP,
   clampForestSpread,
+  houseBuildTurnsLeft,
 } from './constants';
 import { hexNeighbors } from './hex';
 import {
@@ -16,6 +17,7 @@ import {
   type PlayerId,
   type Province,
   type Unit,
+  type UnitRank,
 } from './types';
 
 export function rebuildProvinces(
@@ -26,13 +28,6 @@ export function rebuildProvinces(
   const visited = new Set<string>();
   const provinces: Province[] = [];
   const prevByCapital = new Map(previous.map((p) => [p.capitalKey, p]));
-  const prevMoneyByOwnerHex = new Map<string, number>();
-
-  for (const p of previous) {
-    for (const hk of p.hexes) {
-      prevMoneyByOwnerHex.set(`${p.owner}:${hk}`, p.money);
-    }
-  }
 
   for (const key of Object.keys(cells)) {
     const cell = cells[key];
@@ -67,33 +62,64 @@ export function rebuildProvinces(
       }
     }
 
-    // Inherit money: if province merged/split, take max money from overlapping previous hexes of same owner
-    let money = STARTING_MONEY;
-    let found = false;
-    let maxMoney = 0;
-    for (const h of hexes) {
-      const m = prevMoneyByOwnerHex.get(`${cell.owner}:${h}`);
-      if (m !== undefined) {
-        found = true;
-        maxMoney = Math.max(maxMoney, m);
-      }
-    }
-    if (found) money = maxMoney;
-    else money = STARTING_MONEY;
-
-    // Tiny single-hex provinces with no castle money = 0 until expanded? Keep STARTING for fairness on new splits from capture
-    if (hexes.length === 1 && !found) money = 0;
-
     provinces.push({
       id: nextProvinceId.value++,
       owner: cell.owner,
       hexes,
       capitalKey,
-      money,
+      money: 0,
+      unpaidTurns: 0,
     });
   }
 
+  assignProvinceMoney(previous, provinces);
   return provinces;
+}
+
+/**
+ * Merge sums every previous treasury once.
+ * Split keeps the old treasury on the fragment that still holds the old capital.
+ */
+function assignProvinceMoney(previous: Province[], provinces: Province[]): void {
+  if (previous.length === 0) {
+    for (const province of provinces) {
+      province.money = STARTING_MONEY;
+      province.unpaidTurns = 0;
+    }
+    return;
+  }
+
+  const credit = new Map<Province, number>();
+  const unpaid = new Map<Province, number>();
+  const touched = new Set<Province>();
+
+  for (const prev of previous) {
+    const fragments = provinces.filter(
+      (province) =>
+        province.owner === prev.owner && province.hexes.some((hex) => prev.hexes.includes(hex)),
+    );
+    if (fragments.length === 0) continue;
+    for (const fragment of fragments) touched.add(fragment);
+
+    const keeper =
+      fragments.find((fragment) => fragment.hexes.includes(prev.capitalKey)) ??
+      [...fragments].sort((a, b) => b.hexes.length - a.hexes.length || a.capitalKey.localeCompare(b.capitalKey))[0]!;
+    credit.set(keeper, (credit.get(keeper) ?? 0) + prev.money);
+    unpaid.set(keeper, Math.max(unpaid.get(keeper) ?? 0, prev.unpaidTurns ?? 0));
+  }
+
+  for (const province of provinces) {
+    if (credit.has(province)) {
+      province.money = credit.get(province)!;
+      province.unpaidTurns = unpaid.get(province) ?? 0;
+    } else if (touched.has(province)) {
+      province.money = 0;
+      province.unpaidTurns = 0;
+    } else {
+      province.money = province.hexes.length === 1 ? 0 : STARTING_MONEY;
+      province.unpaidTurns = 0;
+    }
+  }
 }
 
 function floodOwner(
@@ -218,7 +244,7 @@ export function defenseStrength(
   if (cell.unit && isFriendlyUnit(cell.unit.owner, forOwner, allies)) {
     strength = Math.max(strength, cell.unit.rank);
   }
-  if (cell.building) {
+  if (cell.building && houseBuildTurnsLeft(cell) <= 0) {
     strength = Math.max(strength, BUILDING_PROTECTION[cell.building]);
   }
 
@@ -229,7 +255,7 @@ export function defenseStrength(
       strength = Math.max(strength, nc.unit.rank);
     }
     // Towers/castles protect adjacent hexes
-    if (nc.building) {
+    if (nc.building && houseBuildTurnsLeft(nc) <= 0) {
       const prot = BUILDING_PROTECTION[nc.building];
       if (prot > 0) strength = Math.max(strength, prot);
     }
@@ -250,7 +276,7 @@ export function defenseStrengthExcludingHexUnit(
   if (!cell || cell.owner !== forOwner) return 0;
 
   let strength = 0;
-  if (cell.building) {
+  if (cell.building && houseBuildTurnsLeft(cell) <= 0) {
     strength = Math.max(strength, BUILDING_PROTECTION[cell.building]);
   }
 
@@ -260,12 +286,156 @@ export function defenseStrengthExcludingHexUnit(
     if (nc.unit && isFriendlyUnit(nc.unit.owner, forOwner, allies)) {
       strength = Math.max(strength, nc.unit.rank);
     }
-    if (nc.building) {
+    if (nc.building && houseBuildTurnsLeft(nc) <= 0) {
       const prot = BUILDING_PROTECTION[nc.building];
       if (prot > 0) strength = Math.max(strength, prot);
     }
   }
   return strength;
+}
+
+export function stackPower(rank: UnitRank, count: number): number {
+  return Math.max(1, count) * 10 ** (rank - 1);
+}
+
+export interface AttackResult {
+  /** Move is allowed, including a higher-rank attack that loses to numbers. */
+  legal: boolean;
+  captured: boolean;
+  attackerDied: boolean;
+  attackerRemaining: number;
+  defenderRemaining: number;
+}
+
+function buildingDefenseRank(
+  cells: Record<string, HexCell>,
+  q: number,
+  r: number,
+  forOwner: PlayerId,
+): number {
+  const cell = cells[cellKey(q, r)];
+  if (!cell || cell.owner !== forOwner) return 0;
+  let strength = 0;
+  if (cell.building && houseBuildTurnsLeft(cell) <= 0) {
+    strength = Math.max(strength, BUILDING_PROTECTION[cell.building]);
+  }
+  for (const n of hexNeighbors(q, r)) {
+    const nc = cells[cellKey(n.q, n.r)];
+    if (!nc || nc.owner !== forOwner || !nc.building || houseBuildTurnsLeft(nc) > 0) continue;
+    strength = Math.max(strength, BUILDING_PROTECTION[nc.building]);
+  }
+  return strength;
+}
+
+function strongestCoveringUnit(
+  cells: Record<string, HexCell>,
+  q: number,
+  r: number,
+  forOwner: PlayerId,
+  allies?: AllyFn,
+): Unit | null {
+  const cell = cells[cellKey(q, r)];
+  if (!cell || cell.owner !== forOwner) return null;
+  let best: Unit | null = null;
+  const consider = (unit: Unit | null | undefined) => {
+    if (!unit || !isFriendlyUnit(unit.owner, forOwner, allies)) return;
+    if (!best || stackPower(unit.rank, unit.count ?? 1) > stackPower(best.rank, best.count ?? 1)) {
+      best = unit;
+    }
+  };
+  consider(cell.unit);
+  for (const n of hexNeighbors(q, r)) {
+    const nc = cells[cellKey(n.q, n.r)];
+    if (!nc || nc.owner !== forOwner) continue;
+    consider(nc.unit);
+  }
+  return best;
+}
+
+function remainingAfterLoss(winnerRank: UnitRank, winnerCount: number, loserPower: number): number {
+  const left = stackPower(winnerRank, winnerCount) - loserPower;
+  const unit = 10 ** (winnerRank - 1);
+  return Math.max(1, Math.floor(left / unit));
+}
+
+/** Resolve an attack, including numeric superiority across ranks. */
+export function resolveAttack(
+  cells: Record<string, HexCell>,
+  attacker: Unit,
+  targetQ: number,
+  targetR: number,
+  allies?: AllyFn,
+): AttackResult {
+  const fail: AttackResult = {
+    legal: false,
+    captured: false,
+    attackerDied: false,
+    attackerRemaining: attacker.count ?? 1,
+    defenderRemaining: 0,
+  };
+  const target = cells[cellKey(targetQ, targetR)];
+  if (!target) return fail;
+  if (target.owner === attacker.owner) return fail;
+  if (allies?.(attacker.owner, target.owner)) return fail;
+  if (target.unit && allies?.(attacker.owner, target.unit.owner)) return fail;
+
+  const atkCount = attacker.count ?? 1;
+  const atkPower = stackPower(attacker.rank, atkCount);
+  const buildings = buildingDefenseRank(cells, targetQ, targetR, target.owner);
+  if (buildings > 0 && attacker.rank <= buildings) return fail;
+
+  const cover = strongestCoveringUnit(cells, targetQ, targetR, target.owner, allies);
+  const defender = target.unit && !allies?.(attacker.owner, target.unit.owner) ? target.unit : null;
+  const defenderCount = defender ? (defender.count ?? 1) : 0;
+
+  if (!cover) {
+    return {
+      legal: true,
+      captured: true,
+      attackerDied: false,
+      attackerRemaining: atkCount,
+      defenderRemaining: 0,
+    };
+  }
+
+  const coverPower = stackPower(cover.rank, cover.count ?? 1);
+  const attackerWins =
+    atkPower > coverPower || (atkPower === coverPower && attacker.rank > cover.rank);
+
+  if (attackerWins) {
+    let remaining = atkCount;
+    if (defender) {
+      if (attacker.rank === defender.rank) remaining = atkCount - defenderCount;
+      else if (attacker.rank < defender.rank) {
+        remaining = remainingAfterLoss(attacker.rank, atkCount, stackPower(defender.rank, defenderCount));
+      }
+    }
+    return {
+      legal: remaining >= 1,
+      captured: remaining >= 1,
+      attackerDied: false,
+      attackerRemaining: Math.max(1, remaining),
+      defenderRemaining: 0,
+    };
+  }
+
+  // Higher rank may still attack a stronger lower stack, then die and thin it.
+  if (
+    defender &&
+    attacker.rank > defender.rank &&
+    cover === defender &&
+    stackPower(defender.rank, defenderCount) > atkPower
+  ) {
+    return {
+      legal: true,
+      captured: false,
+      attackerDied: true,
+      attackerRemaining: 0,
+      defenderRemaining: remainingAfterLoss(defender.rank, defenderCount, atkPower),
+    };
+  }
+
+  return fail;
 }
 
 /** Can attacker capture target hex? */
@@ -276,31 +446,7 @@ export function canCapture(
   targetR: number,
   allies?: AllyFn,
 ): boolean {
-  const target = cells[cellKey(targetQ, targetR)];
-  if (!target) return false;
-  if (target.owner === attacker.owner) return false;
-  if (allies?.(attacker.owner, target.owner)) return false;
-  // Cannot capture a hex that has an allied unit standing on it
-  if (target.unit && allies?.(attacker.owner, target.unit.owner)) return false;
-
-  const atkCount = attacker.count ?? 1;
-
-  // Same-rank unit duel: need higher stack, and still beat buildings/adjacent cover
-  if (target.unit && target.unit.rank === attacker.rank) {
-    const cover = defenseStrengthExcludingHexUnit(
-      cells,
-      targetQ,
-      targetR,
-      target.owner,
-      allies,
-    );
-    if (!(attacker.rank > cover || (attacker.rank === 4 && cover === 4))) return false;
-    return atkCount > (target.unit.count ?? 1);
-  }
-
-  const defense = defenseStrength(cells, targetQ, targetR, target.owner, allies);
-  if (attacker.rank === 4 && defense === 4) return true;
-  return attacker.rank > defense;
+  return resolveAttack(cells, attacker, targetQ, targetR, allies).captured;
 }
 
 export function canMoveOntoFriendly(
@@ -320,25 +466,44 @@ export function applyIncomeAndStarve(
   cells: Record<string, HexCell>,
   provinces: Province[],
   farmBonusPerFarm = 0,
-): string[] {
+): { messages: string[]; failedIds: Set<number> } {
   const messages: string[] = [];
+  const failedIds = new Set<number>();
   for (const p of provinces) {
     const net = netIncome(cells, p, farmBonusPerFarm);
     p.money += net;
     if (p.money < 0) {
-      // Starve: kill all units in province, spawn trees
-      for (const key of p.hexes) {
-        const cell = cells[key];
-        if (cell.unit) {
-          cell.unit = null;
-          cell.tree = true;
-        }
-      }
-      p.money = 0;
-      messages.push(`Провинция игрока ${p.owner} разорена — юниты погибли.`);
+      failedIds.add(p.id);
+      const starved = noteUnpaidUpkeep(cells, p);
+      messages.push(
+        starved
+          ? `Провинция игрока ${p.owner} разорена — юниты погибли.`
+          : `Провинция игрока ${p.owner} не оплатила содержание. Юниты погибнут, если это повторится на следующем ходу.`,
+      );
     }
   }
-  return messages;
+  return { messages, failedIds };
+}
+
+/** First unpaid turn warns and keeps units. The next unpaid turn kills them. */
+export function noteUnpaidUpkeep(
+  cells: Record<string, HexCell>,
+  province: Province,
+): boolean {
+  const unpaid = (province.unpaidTurns ?? 0) + 1;
+  province.unpaidTurns = unpaid;
+  province.money = 0;
+  if (unpaid < 2) return false;
+
+  for (const key of province.hexes) {
+    const cell = cells[key];
+    if (cell.unit) {
+      cell.unit = null;
+      cell.tree = true;
+    }
+  }
+  province.unpaidTurns = 0;
+  return true;
 }
 
 export function spreadTrees(

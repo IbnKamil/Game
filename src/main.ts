@@ -717,7 +717,10 @@ function updateHexTooltip(key: string | null): void {
   else if (cell.building === 'strongTower') bits.push(DEFENSE_LABEL.strongTower);
   else if (cell.building) {
     const rank = houseRankFromKind(cell.building);
-    if (rank) bits.push(RECRUIT_LABEL[rank]);
+    if (rank) {
+      bits.push(RECRUIT_LABEL[rank]);
+      if ((cell.buildTurnsLeft ?? 0) > 0) bits.push(`Строительство ${cell.buildTurnsLeft}`);
+    }
   }
   if (cell.tree) bits.push('Лес');
   if (cell.unit) {

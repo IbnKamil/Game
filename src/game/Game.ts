@@ -1,8 +1,11 @@
 import {
   DEFAULT_FOREST_SPREAD,
   EXPERT_AI_FARM_BONUS,
+  HOUSE_BUILD_TURNS,
   HOUSE_COST,
   HOUSE_TRAIN_TURNS,
+  houseBuildTurnsLeft,
+  isHouseReady,
   RECRUIT_LABEL,
   STRONG_TOWER_COST,
   TOWER_COST,
@@ -16,8 +19,9 @@ import {
   adjacentEmptyOwned,
   applyIncomeAndStarve,
   calcForeignUnitUpkeep,
-  canCapture,
   defenseStrength,
+  noteUnpaidUpkeep,
+  resolveAttack,
   farmCost,
   provinceOfHex,
   provincesOfPlayer,
@@ -305,7 +309,9 @@ export class Game {
       this.ui = { selectedKey: key, mode: 'house', hoverKey: this.ui.hoverKey };
       const rank = houseRankFromKind(cell.building!)!;
       const name = RECRUIT_LABEL[rank];
-      if (cell.training) {
+      if (houseBuildTurnsLeft(cell) > 0) {
+        this.message = `${name}: строительство, осталось ходов: ${houseBuildTurnsLeft(cell)}.`;
+      } else if (cell.training) {
         this.message = `${name}: обучение, осталось ходов: ${cell.training.turnsLeft}.`;
       } else {
         this.message = `${name}: можно вызвать ${UNIT_LABEL[rank]}.`;
@@ -361,7 +367,7 @@ export class Game {
   summonAt(houseKey: string): boolean {
     if (this.winnerId) return false;
     const cell = this.cells[houseKey];
-    if (!cell || !isHouseBuilding(cell.building) || cell.training) return false;
+    if (!cell || !isHouseReady(cell) || cell.training) return false;
     this.ui = { selectedKey: houseKey, mode: 'house', hoverKey: null };
     const had = cell.training;
     this.summonFromHouse();
@@ -420,10 +426,17 @@ export class Game {
     cell.tree = false;
     cell.palm = false;
     cell.building = building;
+    const houseRank = houseRankFromKind(building);
+    const buildTurns = houseRank ? HOUSE_BUILD_TURNS[houseRank] : 0;
+    cell.buildTurnsLeft = buildTurns;
     this.bumpTerrain();
     this.ui.mode = 'none';
     this.ui.selectedKey = key;
-    this.message = `Построено: ${building} (−${cost}🪙).`;
+    const builtName = houseRank ? RECRUIT_LABEL[houseRank] : building;
+    this.message =
+      buildTurns > 0
+        ? `Строительство начато: ${builtName} (−${cost}🪙), осталось ходов: ${buildTurns}.`
+        : `Построено: ${builtName} (−${cost}🪙).`;
   }
 
   /** Summon unit from selected house — starts training queue. */
@@ -435,6 +448,10 @@ export class Game {
     if (!cell || !prov || !isHouseBuilding(cell.building)) return;
 
     const rank = houseRankFromKind(cell.building!) as UnitRank;
+    if (houseBuildTurnsLeft(cell) > 0) {
+      this.message = `${RECRUIT_LABEL[rank]} ещё строится, осталось ходов: ${houseBuildTurnsLeft(cell)}.`;
+      return;
+    }
     if (cell.training) {
       this.message = `${RECRUIT_LABEL[rank]} уже обучает юнита.`;
       return;
@@ -523,30 +540,35 @@ export class Game {
       return;
     }
 
-    if (!canCapture(this.cells, unit, to.q, to.r, (a, b) => this.isAlly(a, b))) {
+    const fight = resolveAttack(this.cells, unit, to.q, to.r, (a, b) => this.isAlly(a, b));
+    if (!fight.legal) {
       if (to.unit && to.unit.rank === unit.rank) {
         this.message = `Нужен больший отряд (у вас ×${unit.count ?? 1}, у врага ×${to.unit.count ?? 1}).`;
       } else {
         const def = defenseStrength(this.cells, to.q, to.r, to.owner, (a, b) =>
           this.isAlly(a, b),
         );
-        this.message = `Слишком сильная защита (${def}). Нужен ранг > ${def}.`;
+        this.message = `Слишком сильная защита (${def}). Нужен больший отряд или более высокий ранг.`;
       }
       return;
     }
 
     this.pushUndo();
-    const sameRankDuel = !!(to.unit && to.unit.rank === unit.rank);
-    let remaining = unit.count ?? 1;
-    if (sameRankDuel && to.unit) {
-      remaining = remaining - (to.unit.count ?? 1);
-      if (remaining < 1) remaining = 1; // safety; should not happen if canCapture
+    if (fight.attackerDied && to.unit) {
+      from.unit = null;
+      to.unit = { ...to.unit, count: fight.defenderRemaining };
+      this.bumpUnits();
+      this.ui = { selectedKey: toKey, mode: 'none', hoverKey: this.ui.hoverKey };
+      this.message = `Атака отбита: ваш отряд погиб, у противника осталось ×${fight.defenderRemaining}.`;
+      return;
     }
 
+    const remaining = fight.attackerRemaining;
     to.unit = null;
     if (to.building) {
       to.building = null;
       to.training = null;
+      to.buildTurnsLeft = 0;
     }
     to.tree = false;
     to.palm = false;
@@ -559,13 +581,29 @@ export class Game {
     this.bumpUnits();
     if (this.batchDepth === 0) this.checkWinner();
     this.ui = { selectedKey: toKey, mode: 'none', hoverKey: this.ui.hoverKey };
-    this.message = sameRankDuel
-      ? `Победа в бою отрядов: осталось ×${remaining}.`
-      : 'Территория захвачена!';
+    this.message =
+      remaining !== (unit.count ?? 1)
+        ? `Победа в бою отрядов: осталось ×${remaining}.`
+        : 'Территория захвачена!';
+  }
+
+  /** Finish recruitment buildings whose construction timer reaches zero. */
+  processConstruction(owner: PlayerId): void {
+    for (const cell of Object.values(this.cells)) {
+      if (cell.owner !== owner || houseBuildTurnsLeft(cell) <= 0) continue;
+      cell.buildTurnsLeft = houseBuildTurnsLeft(cell) - 1;
+      if (cell.buildTurnsLeft > 0) continue;
+      this.bumpTerrain();
+      if (this.players.find((p) => p.id === owner)?.isHuman && cell.building) {
+        const rank = houseRankFromKind(cell.building);
+        if (rank) this.message = `${RECRUIT_LABEL[rank]} достроена.`;
+      }
+    }
   }
 
   /** Process house training at the start of a player's turn. */
   processTraining(owner: PlayerId): void {
+    this.processConstruction(owner);
     for (const cell of Object.values(this.cells)) {
       if (cell.owner !== owner || !cell.training) continue;
       cell.training.turnsLeft -= 1;
@@ -653,37 +691,46 @@ export class Game {
     this.currentPlayerId = playerId;
     resetMovedFlags(this.cells, playerId);
     this.processTraining(playerId);
+    this.refreshProvinces();
 
     // Income for all provinces of this player
     const mine = provincesOfPlayer(this.provinces, playerId);
-    const msgs = applyIncomeAndStarve(
+    const income = applyIncomeAndStarve(
       this.cells,
       mine,
       this.farmBonusFor(playerId),
     );
+    const msgs = income.messages;
     // Units on ally/foreign land: charge richest own province
     const foreign = calcForeignUnitUpkeep(this.cells, playerId);
+    const failedIds = new Set(income.failedIds);
     if (foreign > 0 && mine.length) {
       const rich = [...mine].sort((a, b) => b.money - a.money)[0]!;
       rich.money -= foreign;
       if (rich.money < 0) {
-        for (const key of rich.hexes) {
-          const cell = this.cells[key];
-          if (cell.unit && cell.unit.owner === playerId) {
-            cell.unit = null;
-            cell.tree = true;
+        if (failedIds.has(rich.id)) {
+          rich.money = 0;
+        } else {
+          failedIds.add(rich.id);
+          const starved = noteUnpaidUpkeep(this.cells, rich);
+          if (starved) {
+            for (const key in this.cells) {
+              const cell = this.cells[key];
+              if (cell.unit?.owner === playerId && cell.owner !== playerId) {
+                cell.unit = null;
+              }
+            }
+            msgs.push('Не хватило монет на содержание юнитов за рубежом.');
+          } else {
+            msgs.push(
+              'Не хватило монет на содержание юнитов за рубежом. Юниты погибнут, если это повторится на следующем ходу.',
+            );
           }
         }
-        // Also kill foreign-stationed units of this player
-        for (const key in this.cells) {
-          const cell = this.cells[key];
-          if (cell.unit?.owner === playerId && cell.owner !== playerId) {
-            cell.unit = null;
-          }
-        }
-        rich.money = 0;
-        msgs.push('Не хватило монет на содержание юнитов за рубежом.');
       }
+    }
+    for (const prov of mine) {
+      if (!failedIds.has(prov.id)) prov.unpaidTurns = 0;
     }
     this.refreshProvinces();
     this.bumpUnits();
@@ -802,7 +849,7 @@ export class Game {
       if (!to) continue;
       if (
         this.isEnemy(unit.owner, to.owner) &&
-        canCapture(this.cells, unit, to.q, to.r, allyCheck)
+        resolveAttack(this.cells, unit, to.q, to.r, allyCheck).legal
       ) {
         result.add(nk);
       }

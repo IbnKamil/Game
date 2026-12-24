@@ -8,7 +8,7 @@ import {
   houseRankFromKind,
   isHouseBuilding,
 } from './constants';
-import { farmCost, netIncome, provincesOfPlayer } from './economy';
+import { canCapture, farmCost, netIncome, provincesOfPlayer } from './economy';
 import type { Game } from './Game';
 import { hexNeighbors } from './hex';
 import { runStrategicAiTurn } from './aiStrategic';
@@ -236,7 +236,12 @@ function moveAllUnits(
     if (!unit || unit.moved || unit.owner !== playerId) continue;
     if (Math.random() < profile.skipMoveChance) continue;
 
-    const targets = [...game.moveTargets(fromKey)];
+    const targets = [...game.moveTargets(fromKey)].filter((toKey) => {
+      const to = game.cells[toKey];
+      if (!to || !unit) return false;
+      if (game.isFriendlyLand(unit.owner, to.owner)) return true;
+      return canCapture(game.cells, unit, to.q, to.r, (a, b) => game.isAlly(a, b));
+    });
     if (targets.length === 0) continue;
 
     let best = targets[0]!;
@@ -469,7 +474,7 @@ function maybeSummon(
 
   for (const key of ordered) {
     const cell = game.cells[key];
-    if (!isHouseBuilding(cell.building) || cell.training) continue;
+    if (!isHouseBuilding(cell.building) || cell.training || (cell.buildTurnsLeft ?? 0) > 0) continue;
     const rank = houseRankFromKind(cell.building!) as UnitRank;
     const live = game.provinces.find((x) => x.id === provinceId);
     if (!live) continue;

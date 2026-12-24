@@ -14,6 +14,7 @@ function cloneCell(cell: HexCell): HexCell {
     tree: cell.tree,
     palm: cell.palm,
     training: cell.training ? { ...cell.training } : null,
+    buildTurnsLeft: cell.buildTurnsLeft ?? 0,
     elevation: cell.elevation ?? 0.5,
   };
 }
@@ -34,6 +35,7 @@ export function cloneProvinces(provinces: Province[]): Province[] {
     hexes: p.hexes.slice(),
     capitalKey: p.capitalKey,
     money: p.money,
+    unpaidTurns: p.unpaidTurns ?? 0,
   }));
 }
 

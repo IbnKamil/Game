@@ -72,6 +72,17 @@ export const HOUSE_TRAIN_TURNS: Record<HouseRank, number> = {
   4: 4,
 };
 
+/** Turns until a newly placed recruitment building can train. Домик is instant. */
+export const HOUSE_BUILD_TURNS: Record<HouseRank, number> = {
+  1: 0,
+  2: 2,
+  3: 3,
+  4: 6,
+};
+
+/** Preferred equal starting blob. Placement may shrink this for every player together. */
+export const START_HEX_COUNT = 4;
+
 export const BUILDING_PROTECTION: Record<BuildingKind, number> = {
   castle: 1,
   farm: 0,
@@ -192,6 +203,17 @@ export function houseRankFromKind(kind: BuildingKind): HouseRank | null {
 
 export function isHouseBuilding(kind: BuildingKind | null): kind is BuildingKind {
   return kind !== null && houseRankFromKind(kind) !== null;
+}
+
+export function houseBuildTurnsLeft(cell: { buildTurnsLeft?: number } | null | undefined): number {
+  return cell?.buildTurnsLeft ?? 0;
+}
+
+export function isHouseReady(cell: {
+  building: BuildingKind | null;
+  buildTurnsLeft?: number;
+} | null | undefined): boolean {
+  return !!cell && isHouseBuilding(cell.building) && houseBuildTurnsLeft(cell) <= 0;
 }
 
 export function defaultPlayerSetup(index: number, isHuman: boolean): {
