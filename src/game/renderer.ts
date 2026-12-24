@@ -335,7 +335,13 @@ export class Renderer implements MapRenderer {
         ctx.restore();
       }
       if (cell.building) {
-        drawBuildingFigurine(ctx, x, y - 2, cell.building, cell.training?.turnsLeft ?? null);
+        drawBuildingFigurine(
+          ctx,
+          x,
+          y - 2,
+          cell.building,
+          cell.training?.turnsLeft ?? ((cell.buildTurnsLeft ?? 0) > 0 ? cell.buildTurnsLeft : null),
+        );
       }
     }
 

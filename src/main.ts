@@ -7,7 +7,7 @@ import './style.css';
 import { runAiTurn } from './game/ai';
 import { runModelTurn } from './game/aiModel';
 import { Game } from './game/Game';
-import { clearMatch, hasSavedMatch, loadMatch, saveMatch } from './game/save';
+import { clearMatch, hasSavedMatch, loadMatch, saveMatch, savedMatchUsesCurrentRules } from './game/save';
 import { addDiplomacyMessage, exportDiplomacy, listDiplomacy, resetDiplomacy } from './game/diplomacy';
 import { applyOrientationPreference, applyOrientationLayout, watchOrientationLayout } from './game/orientation';
 import { applyPlatform } from './game/platform';
@@ -51,6 +51,7 @@ const menu = mountMenu(
   },
   {
     hasSave: () => hasSavedMatch(),
+    saveNeedsNewStart: () => hasSavedMatch() && !savedMatchUsesCurrentRules(loadMatch()),
     onContinue: () => resumeSavedGame(),
   },
 );
@@ -717,7 +718,10 @@ function updateHexTooltip(key: string | null): void {
   else if (cell.building === 'strongTower') bits.push(DEFENSE_LABEL.strongTower);
   else if (cell.building) {
     const rank = houseRankFromKind(cell.building);
-    if (rank) bits.push(RECRUIT_LABEL[rank]);
+    if (rank) {
+      bits.push(RECRUIT_LABEL[rank]);
+      if ((cell.buildTurnsLeft ?? 0) > 0) bits.push(`Строительство ${cell.buildTurnsLeft}`);
+    }
   }
   if (cell.tree) bits.push('Лес');
   if (cell.unit) {
@@ -758,5 +762,5 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', persistOnHide);
 window.addEventListener('freeze', persistOnHide);
 
-if (hasSavedMatch()) resumeSavedGame();
+if (savedMatchUsesCurrentRules(loadMatch())) resumeSavedGame();
 else menu.show();

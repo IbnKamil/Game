@@ -7,8 +7,10 @@ import {
   UNIT_COST,
   UNIT_LABEL,
   DEFENSE_LABEL,
+  houseBuildTurnsLeft,
   houseRankFromKind,
   isHouseBuilding,
+  isHouseReady,
 } from './constants';
 import { calcIncome, calcUpkeep, farmCost, netIncome } from './economy';
 import type { Game } from './Game';
@@ -365,7 +367,14 @@ export function mountHud(root: HTMLElement): {
     modal.hidden = false;
     title.textContent = name;
 
-    if (cell!.training) {
+    if (houseBuildTurnsLeft(cell) > 0) {
+      body.innerHTML = `
+        <p class="summon-unit">${name}</p>
+        <p>Идёт строительство. Осталось ходов: <b>${houseBuildTurnsLeft(cell)}</b>.</p>
+        <p class="hint">Вызывать юнитов можно после окончания стройки.</p>
+      `;
+      actions.innerHTML = `<button type="button" data-act="close-summon">Закрыть</button>`;
+    } else if (cell!.training) {
       body.innerHTML = `
         <p class="summon-unit">${UNIT_LABEL[cell!.training.rank]}</p>
         <p>Идёт обучение. Осталось ходов: <b>${cell!.training.turnsLeft}</b>.</p>
@@ -420,6 +429,7 @@ function canRecruit(
       cell.owner === game.currentPlayerId &&
       !!cell.building &&
       houseRankFromKind(cell.building) === rank &&
+      isHouseReady(cell) &&
       !cell.training
     );
   });

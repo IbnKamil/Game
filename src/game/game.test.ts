@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { runAiTurn } from './ai';
 import { applyModelActions, buildModelObservation, ensureRecruitmentHouse, parseModelActions, parseModelReply } from './aiModel';
-import { HOUSE_COST, HOUSE_TRAIN_TURNS, UNIT_COST, EXPERT_AI_FARM_BONUS, defaultPlayerSetup } from './constants';
-import { canCapture, calcIncome, defenseStrength, netIncome, spreadTrees } from './economy';
+import { HOUSE_BUILD_TURNS, HOUSE_COST, HOUSE_TRAIN_TURNS, STARTING_MONEY, UNIT_COST, EXPERT_AI_FARM_BONUS, defaultPlayerSetup } from './constants';
+import { canCapture, calcIncome, defenseStrength, netIncome, resolveAttack, spreadTrees } from './economy';
 import { Game } from './Game';
 import { hexNeighbors } from './hex';
 import { HEX_BASE_HEIGHT, hexToWorld, hexTopY, worldToHex } from './hex3d';
 import { menuToConfig, defaultMenuState, syncPlayers } from './menu';
 import { parseOrientationPreference } from './orientation';
+import { MATCH_RULES, savedMatchUsesCurrentRules } from './save';
 import { cellKey, type GameConfig, type Unit } from './types';
 
 function makeGame(seed = 42): Game {
@@ -373,6 +374,10 @@ describe('Barracks houses', () => {
     g.ui = { selectedKey: empty, mode: 'none', hoverKey: null };
     g.setBuildMode('buildHouse2');
     g.selectHex(empty);
+    expect(g.cells[empty].buildTurnsLeft).toBe(HOUSE_BUILD_TURNS[2]);
+    g.processTraining(1);
+    g.processTraining(1);
+    expect(g.cells[empty].buildTurnsLeft).toBe(0);
     g.ui = { selectedKey: empty, mode: 'house', hoverKey: null };
     g.summonFromHouse();
     expect(g.cells[empty].training?.turnsLeft).toBe(2);
@@ -890,6 +895,14 @@ describe('Strategic Expert AI', () => {
       forestDensity: 5,
     });
 
+    // AI mistakes use Math.random; pin it so the short match stays repeatable.
+    const random = Math.random;
+    let randState = 101;
+    Math.random = () => {
+      randState = (randState * 16807) % 2147483647;
+      return randState / 2147483647;
+    };
+    try {
     // Simulate alternating AI turns for several full rounds
     for (let round = 0; round < 24 && !g.winnerId; round++) {
       const id = g.currentPlayerId;
@@ -906,6 +919,9 @@ describe('Strategic Expert AI', () => {
     // Expert should dominate land or already have won
     expect(g.winnerId === 1 || expertHex > easyHex).toBe(true);
     expect(expertHex).toBeGreaterThanOrEqual(easyHex);
+    } finally {
+      Math.random = random;
+    }
   });
 
   it('prefers capturing a human province over a larger AI when both are reachable', () => {
@@ -1086,6 +1102,79 @@ describe('Unit stacks', () => {
     expect(g.cells[nbr].unit?.count).toBe(2);
   });
 
+  it('lets a larger lower stack beat the next rank and leaves the remainder', () => {
+    const g = makeGame(22);
+    const prov = g.provinces.find((p) => p.owner === 1)!;
+    const home = prov.hexes.find((h) => !g.cells[h].building)!;
+    const cell = g.cells[home];
+    const nbr = hexNeighbors(cell.q, cell.r).map((n) => cellKey(n.q, n.r)).find((k) => g.cells[k])!;
+    g.cells[nbr].owner = 2;
+    g.cells[nbr].building = null;
+    g.cells[nbr].tree = false;
+    g.cells[nbr].unit = { id: 2, owner: 2, rank: 2, moved: false, count: 1 };
+
+    cell.unit = { id: 1, owner: 1, rank: 1, moved: false, count: 10 };
+    expect(canCapture(g.cells, cell.unit, g.cells[nbr].q, g.cells[nbr].r)).toBe(false);
+
+    cell.unit = { id: 1, owner: 1, rank: 1, moved: false, count: 11 };
+    expect(canCapture(g.cells, cell.unit, g.cells[nbr].q, g.cells[nbr].r)).toBe(true);
+    g.moveUnitTo(home, nbr);
+    expect(g.cells[nbr].unit?.rank).toBe(1);
+    expect(g.cells[nbr].unit?.count).toBe(1);
+
+    cell.unit = { id: 3, owner: 1, rank: 1, moved: false, count: 101 };
+    g.cells[nbr].owner = 2;
+    g.cells[nbr].unit = { id: 4, owner: 2, rank: 3, moved: false, count: 1 };
+    expect(canCapture(g.cells, cell.unit, g.cells[nbr].q, g.cells[nbr].r)).toBe(true);
+    g.moveUnitTo(home, nbr);
+    expect(g.cells[nbr].unit?.count).toBe(1);
+  });
+
+  it('higher rank dies when attacking a stronger lower stack', () => {
+    const g = makeGame(23);
+    const prov = g.provinces.find((p) => p.owner === 1)!;
+    const home = prov.hexes.find((h) => !g.cells[h].building)!;
+    const cell = g.cells[home];
+    cell.unit = { id: 1, owner: 1, rank: 2, moved: false, count: 1 };
+    const nbr = hexNeighbors(cell.q, cell.r).map((n) => cellKey(n.q, n.r)).find((k) => g.cells[k])!;
+    g.cells[nbr].owner = 2;
+    g.cells[nbr].building = null;
+    g.cells[nbr].tree = false;
+    g.cells[nbr].unit = { id: 2, owner: 2, rank: 1, moved: false, count: 11 };
+    const fight = resolveAttack(g.cells, cell.unit, g.cells[nbr].q, g.cells[nbr].r);
+    expect(fight.legal).toBe(true);
+    expect(fight.captured).toBe(false);
+    g.moveUnitTo(home, nbr);
+    expect(g.cells[home].unit).toBeNull();
+    expect(g.cells[nbr].owner).toBe(2);
+    expect(g.cells[nbr].unit?.count).toBe(1);
+  });
+
+  it('lets specops x2 take land covered by specops x1', () => {
+    const g = makeGame(24);
+    const prov = g.provinces.find((p) => p.owner === 1)!;
+    const home = prov.hexes.find((h) => !g.cells[h].building)!;
+    const cell = g.cells[home];
+    cell.unit = { id: 1, owner: 1, rank: 3, moved: false, count: 2 };
+    const nbrKey = hexNeighbors(cell.q, cell.r).map((n) => cellKey(n.q, n.r)).find((k) => g.cells[k])!;
+    const nbr = g.cells[nbrKey];
+    nbr.owner = 2;
+    nbr.building = null;
+    nbr.tree = false;
+    nbr.unit = null;
+    const coverKey = hexNeighbors(nbr.q, nbr.r)
+      .map((n) => cellKey(n.q, n.r))
+      .find((k) => g.cells[k] && k !== home)!;
+    g.cells[coverKey].owner = 2;
+    g.cells[coverKey].building = null;
+    g.cells[coverKey].tree = false;
+    g.cells[coverKey].unit = { id: 8, owner: 2, rank: 3, moved: false, count: 1 };
+    expect(canCapture(g.cells, cell.unit, nbr.q, nbr.r)).toBe(true);
+
+    g.cells[coverKey].unit = { id: 8, owner: 2, rank: 3, moved: false, count: 2 };
+    expect(canCapture(g.cells, cell.unit, nbr.q, nbr.r)).toBe(false);
+  });
+
   it('higher rank destroys lower without stack loss', () => {
     const g = makeGame(22);
     const prov = g.provinces.find((p) => p.owner === 1)!;
@@ -1099,6 +1188,137 @@ describe('Unit stacks', () => {
     g.moveUnitTo(home, nbr);
     expect(g.cells[nbr].unit?.rank).toBe(2);
     expect(g.cells[nbr].unit?.count).toBe(1);
+  });
+});
+
+describe('Province money and upkeep', () => {
+  it('gives every player the same starting land and money', () => {
+    for (const shape of ['hex', 'donut', 'corridor', 'star'] as const) {
+      const players = Array.from({ length: 4 }, (_, i) => defaultPlayerSetup(i, i === 0));
+      const g = new Game({
+        mapRadius: 8,
+        playerCount: 4,
+        seed: 70 + shape.length,
+        players,
+        aiDifficulty: 'normal',
+        mapShape: shape,
+        forestDensity: 0,
+      });
+      const sizes = g.players.map((p) =>
+        g.provinces.filter((pr) => pr.owner === p.id).reduce((n, pr) => n + pr.hexes.length, 0),
+      );
+      const money = g.players.map((p) =>
+        g.provinces.filter((pr) => pr.owner === p.id).reduce((n, pr) => n + pr.money, 0),
+      );
+      expect(new Set(sizes).size, shape).toBe(1);
+      expect(sizes[0], shape).toBeGreaterThan(1);
+      expect(new Set(money).size, shape).toBe(1);
+      expect(money[0]).toBe(STARTING_MONEY);
+    }
+  });
+
+  it('keeps starting land equal for every player count and map size used by the menu', () => {
+    for (const playerCount of [2, 4, 8]) {
+      for (const mapRadius of [6, 9, 12]) {
+        for (let seed = 1; seed <= 6; seed++) {
+          const players = Array.from({ length: playerCount }, (_, i) => defaultPlayerSetup(i, i === 0));
+          const g = new Game({
+            mapRadius,
+            playerCount,
+            seed: seed * 17 + playerCount,
+            players,
+            aiDifficulty: 'normal',
+            mapShape: 'random',
+            forestDensity: 18,
+          });
+          const sizes = g.players.map((p) =>
+            g.provinces.filter((pr) => pr.owner === p.id).reduce((n, pr) => n + pr.hexes.length, 0),
+          );
+          const money = g.players.map((p) =>
+            g.provinces.filter((pr) => pr.owner === p.id).reduce((n, pr) => n + pr.money, 0),
+          );
+          expect(new Set(sizes).size, `${playerCount}/${mapRadius}/${seed}`).toBe(1);
+          expect(sizes[0]).toBeGreaterThan(0);
+          expect(new Set(money).size).toBe(1);
+          expect(money[0]).toBe(STARTING_MONEY);
+        }
+      }
+    }
+  });
+
+  it('does not treat a match saved before equal starts as the current rules', () => {
+    expect(savedMatchUsesCurrentRules(null)).toBe(false);
+    expect(
+      savedMatchUsesCurrentRules({
+        version: 2,
+        config: { mapRadius: 9, playerCount: 4, seed: 1, players: [], aiDifficulty: 'normal' },
+        state: { snapshot: { winnerId: null } },
+      } as never),
+    ).toBe(false);
+    expect(
+      savedMatchUsesCurrentRules({
+        version: 3,
+        rules: MATCH_RULES,
+        config: { mapRadius: 9, playerCount: 4, seed: 1, players: [], aiDifficulty: 'normal' },
+        state: { snapshot: { winnerId: null } },
+      } as never),
+    ).toBe(true);
+  });
+
+  it('keeps split treasuries and sums them when provinces merge', () => {
+    const g = makeGame(31);
+    const prov = g.provinces.find((p) => p.owner === 1)!;
+    prov.money = 40;
+    const refresh = () => (g as unknown as { refreshProvinces: () => void }).refreshProvinces();
+
+    let bridge: string | null = null;
+    for (const key of prov.hexes) {
+      if (key === prov.capitalKey) continue;
+      const saved = g.cells[key].owner;
+      g.cells[key].owner = 0;
+      refresh();
+      const parts = g.provinces.filter((p) => p.owner === 1);
+      g.cells[key].owner = saved;
+      refresh();
+      if (parts.length >= 2) {
+        bridge = key;
+        break;
+      }
+    }
+    expect(bridge).toBeTruthy();
+
+    g.provinces.find((p) => p.owner === 1)!.money = 40;
+    g.cells[bridge!].owner = 0;
+    refresh();
+    const split = g.provinces.filter((p) => p.owner === 1);
+    expect(split.length).toBeGreaterThanOrEqual(2);
+    expect(split.reduce((n, p) => n + p.money, 0)).toBe(40);
+    const detached = split.find((p) => !p.hexes.includes(prov.capitalKey))!;
+    detached.money = 7;
+
+    g.cells[bridge!].owner = 1;
+    refresh();
+    const merged = g.provinces.filter((p) => p.owner === 1);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]!.money).toBe(47);
+  });
+
+  it('kills units only on the second unpaid turn', () => {
+    const g = makeGame(32);
+    const prov = g.provinces.find((p) => p.owner === 1)!;
+    const home = prov.hexes.find((h) => !g.cells[h].building)!;
+    g.cells[home].unit = { id: 1, owner: 1, rank: 4, moved: false, count: 1 };
+    prov.money = 0;
+    prov.unpaidTurns = 0;
+
+    g.beginPlayerTurn(1);
+    const afterFirst = g.provinces.find((p) => p.owner === 1)!;
+    expect(g.cells[home].unit?.rank).toBe(4);
+    expect(afterFirst.unpaidTurns).toBe(1);
+    expect(afterFirst.money).toBe(0);
+
+    g.beginPlayerTurn(1);
+    expect(g.cells[home].unit).toBeNull();
   });
 });
 

@@ -43,6 +43,8 @@ export interface HexCell {
   palm: boolean;
   /** Active training at a house building on this hex. */
   training: TrainingQueue | null;
+  /** Turns left until a barracks, HQ, or factory finishes. 0 = ready. */
+  buildTurnsLeft: number;
   /** Topographic elevation in [0, 1] — generated with the map. */
   elevation: number;
 }
@@ -53,6 +55,8 @@ export interface Province {
   hexes: string[]; // cell keys "q,r"
   capitalKey: string;
   money: number;
+  /** Consecutive turns this province could not pay unit upkeep. */
+  unpaidTurns: number;
 }
 
 export interface Player {

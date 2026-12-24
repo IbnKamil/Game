@@ -117,7 +117,7 @@ export function mountMenu(
   root: HTMLElement,
   initial: MenuState,
   onStart: (config: GameConfig) => void,
-  options?: { onContinue?: () => void; hasSave?: () => boolean },
+  options?: { onContinue?: () => void; hasSave?: () => boolean; saveNeedsNewStart?: () => boolean },
 ): { show: () => void; hide: () => void; getState: () => MenuState } {
   const state: MenuState = structuredClone(initial);
   syncPlayers(state);
@@ -264,11 +264,21 @@ export function mountMenu(
         </div>
         <div class="menu-home">
           ${
-            options?.hasSave?.()
+            options?.saveNeedsNewStart?.()
+              ? `<p class="menu-save-note">Прошлая партия начата без равного старта. Новая игра даст всем одинаковое число клеток.</p>`
+              : ''
+          }
+          ${
+            options?.hasSave?.() && !options?.saveNeedsNewStart?.()
               ? `<button type="button" class="primary menu-start" data-act="continue">Продолжить</button>`
               : ''
           }
-          <button type="button" class="${options?.hasSave?.() ? 'menu-home-btn' : 'primary menu-start'}" data-act="start">Начать игру</button>
+          <button type="button" class="${options?.hasSave?.() && !options?.saveNeedsNewStart?.() ? 'menu-home-btn' : 'primary menu-start'}" data-act="start">Начать игру</button>
+          ${
+            options?.hasSave?.() && options?.saveNeedsNewStart?.()
+              ? `<button type="button" class="menu-home-btn" data-act="continue">Продолжить прошлую партию</button>`
+              : ''
+          }
           <button type="button" class="menu-home-btn" data-tab="match">Партия</button>
           <button type="button" class="menu-home-btn" data-tab="nations">Государства</button>
           <button type="button" class="menu-home-btn" data-tab="settings">Настройки</button>

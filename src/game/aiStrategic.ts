@@ -19,7 +19,7 @@ import {
   houseRankFromKind,
   isHouseBuilding,
 } from './constants';
-import { farmCost, netIncome, provincesOfPlayer } from './economy';
+import { canCapture, farmCost, netIncome, provincesOfPlayer } from './economy';
 import { activeGenome, DEFAULT_GENOME, genomeOverride, setActiveGenome } from './aiGenome';
 import { EVOLVED_GENOME } from './evolvedGenome';
 import type { Game } from './Game';
@@ -394,7 +394,12 @@ function planRecruit(game: Game, provinceId: number, sit: Situation): void {
   if (!prov || prov.owner !== game.currentPlayerId) return;
 
   const houseKeys = prov.hexes
-    .filter((h) => isHouseBuilding(game.cells[h].building) && !game.cells[h].training)
+    .filter(
+      (h) =>
+        isHouseBuilding(game.cells[h].building) &&
+        !game.cells[h].training &&
+        (game.cells[h].buildTurnsLeft ?? 0) <= 0,
+    )
     .sort((a, b) => {
       const ra = houseRankFromKind(game.cells[a].building!) ?? 0;
       const rb = houseRankFromKind(game.cells[b].building!) ?? 0;
@@ -480,7 +485,12 @@ function planCombat(game: Game, playerId: PlayerId, sit: Situation): void {
     const unit = game.cells[fromKey]?.unit;
     if (!unit || unit.moved || unit.owner !== playerId) continue;
 
-    const targets = [...game.moveTargets(fromKey)];
+    const targets = [...game.moveTargets(fromKey)].filter((toKey) => {
+      const to = game.cells[toKey];
+      if (!to || !unit) return false;
+      if (game.isFriendlyLand(unit.owner, to.owner)) return true;
+      return canCapture(game.cells, unit, to.q, to.r, (a, b) => game.isAlly(a, b));
+    });
     if (targets.length === 0) continue;
 
     let best = targets[0]!;
