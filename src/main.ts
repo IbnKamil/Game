@@ -7,7 +7,7 @@ import './style.css';
 import { runAiTurn } from './game/ai';
 import { runModelTurn } from './game/aiModel';
 import { Game } from './game/Game';
-import { clearMatch, hasSavedMatch, loadMatch, saveMatch } from './game/save';
+import { clearMatch, hasSavedMatch, loadMatch, saveMatch, savedMatchUsesCurrentRules } from './game/save';
 import { addDiplomacyMessage, exportDiplomacy, listDiplomacy, resetDiplomacy } from './game/diplomacy';
 import { applyOrientationPreference, applyOrientationLayout, watchOrientationLayout } from './game/orientation';
 import { applyPlatform } from './game/platform';
@@ -51,6 +51,7 @@ const menu = mountMenu(
   },
   {
     hasSave: () => hasSavedMatch(),
+    saveNeedsNewStart: () => hasSavedMatch() && !savedMatchUsesCurrentRules(loadMatch()),
     onContinue: () => resumeSavedGame(),
   },
 );
@@ -761,5 +762,5 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', persistOnHide);
 window.addEventListener('freeze', persistOnHide);
 
-if (hasSavedMatch()) resumeSavedGame();
+if (savedMatchUsesCurrentRules(loadMatch())) resumeSavedGame();
 else menu.show();

@@ -8,6 +8,7 @@ import { hexNeighbors } from './hex';
 import { HEX_BASE_HEIGHT, hexToWorld, hexTopY, worldToHex } from './hex3d';
 import { menuToConfig, defaultMenuState, syncPlayers } from './menu';
 import { parseOrientationPreference } from './orientation';
+import { MATCH_RULES, savedMatchUsesCurrentRules } from './save';
 import { cellKey, type GameConfig, type Unit } from './types';
 
 function makeGame(seed = 42): Game {
@@ -1214,6 +1215,54 @@ describe('Province money and upkeep', () => {
       expect(new Set(money).size, shape).toBe(1);
       expect(money[0]).toBe(STARTING_MONEY);
     }
+  });
+
+  it('keeps starting land equal for every player count and map size used by the menu', () => {
+    for (const playerCount of [2, 4, 8]) {
+      for (const mapRadius of [6, 9, 12]) {
+        for (let seed = 1; seed <= 6; seed++) {
+          const players = Array.from({ length: playerCount }, (_, i) => defaultPlayerSetup(i, i === 0));
+          const g = new Game({
+            mapRadius,
+            playerCount,
+            seed: seed * 17 + playerCount,
+            players,
+            aiDifficulty: 'normal',
+            mapShape: 'random',
+            forestDensity: 18,
+          });
+          const sizes = g.players.map((p) =>
+            g.provinces.filter((pr) => pr.owner === p.id).reduce((n, pr) => n + pr.hexes.length, 0),
+          );
+          const money = g.players.map((p) =>
+            g.provinces.filter((pr) => pr.owner === p.id).reduce((n, pr) => n + pr.money, 0),
+          );
+          expect(new Set(sizes).size, `${playerCount}/${mapRadius}/${seed}`).toBe(1);
+          expect(sizes[0]).toBeGreaterThan(0);
+          expect(new Set(money).size).toBe(1);
+          expect(money[0]).toBe(STARTING_MONEY);
+        }
+      }
+    }
+  });
+
+  it('does not treat a match saved before equal starts as the current rules', () => {
+    expect(savedMatchUsesCurrentRules(null)).toBe(false);
+    expect(
+      savedMatchUsesCurrentRules({
+        version: 2,
+        config: { mapRadius: 9, playerCount: 4, seed: 1, players: [], aiDifficulty: 'normal' },
+        state: { snapshot: { winnerId: null } },
+      } as never),
+    ).toBe(false);
+    expect(
+      savedMatchUsesCurrentRules({
+        version: 3,
+        rules: MATCH_RULES,
+        config: { mapRadius: 9, playerCount: 4, seed: 1, players: [], aiDifficulty: 'normal' },
+        state: { snapshot: { winnerId: null } },
+      } as never),
+    ).toBe(true);
   });
 
   it('keeps split treasuries and sums them when provinces merge', () => {
