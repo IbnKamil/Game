@@ -52,7 +52,7 @@ export class Renderer3D implements MapRenderer {
   private color = new THREE.Color();
   private ownerTint = new THREE.Color();
   private textures = new Map<string, THREE.Texture>();
-  private propMaterials = new Map<string, THREE.ShaderMaterial>();
+  private propMaterials = new Map<string, THREE.MeshBasicMaterial>();
   private ringMaterials = new Map<string, THREE.MeshBasicMaterial>();
   private propGeometry = new THREE.PlaneGeometry(1, 1);
   private ringGeometry = new THREE.RingGeometry(0.22, 0.3, 16);
@@ -601,38 +601,50 @@ export class Renderer3D implements MapRenderer {
     return mesh;
   }
 
-  private propMaterial(url: string): THREE.ShaderMaterial {
+  private propMaterial(url: string): THREE.MeshBasicMaterial {
     const hit = this.propMaterials.get(url);
     if (hit) return hit;
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: this.texture(url) } },
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.texture(url),
       transparent: true,
       depthWrite: false,
-      vertexShader: `
-        attribute float aOpacity;
-        varying vec2 vUv;
-        varying float vOpacity;
-        void main() {
-          vUv = uv;
-          vOpacity = aOpacity;
-          vec4 center = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+      side: THREE.DoubleSide,
+      alphaTest: 0.08,
+    });
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          attribute float aOpacity;
+          varying float vOpacity;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vOpacity = aOpacity;`,
+        )
+        .replace(
+          '#include <project_vertex>',
+          `vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
           float sx = length(instanceMatrix[0].xyz);
           float sy = length(instanceMatrix[1].xyz);
-          center.xy += position.xy * vec2(sx, sy);
-          gl_Position = projectionMatrix * center;
-        }
-      `,
-      fragmentShader: `
-        uniform sampler2D map;
-        varying vec2 vUv;
-        varying float vOpacity;
-        void main() {
-          vec4 color = texture2D(map, vUv);
-          if (color.a < 0.08) discard;
-          gl_FragColor = vec4(color.rgb, color.a * vOpacity);
-        }
-      `,
-    });
+          mvPosition.xy += transformed.xy * vec2(sx, sy);
+          gl_Position = projectionMatrix * mvPosition;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying float vOpacity;`,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `diffuseColor.a *= vOpacity;
+          #include <opaque_fragment>`,
+        );
+    };
+    mat.customProgramCacheKey = () => 'distrikt-prop-billboard';
     this.propMaterials.set(url, mat);
     return mat;
   }
@@ -688,6 +700,7 @@ export class Renderer3D implements MapRenderer {
       ctx.putImageData(data, 0, 0);
       loaded.image = canvas as unknown as HTMLImageElement;
       loaded.needsUpdate = true;
+      this.requestRender();
     });
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
