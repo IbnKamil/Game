@@ -9,6 +9,7 @@ import { runModelTurn } from './game/aiModel';
 import { Game } from './game/Game';
 import { clearMatch, hasSavedMatch, loadMatch, saveMatch } from './game/save';
 import { addDiplomacyMessage, exportDiplomacy, listDiplomacy, resetDiplomacy } from './game/diplomacy';
+import { applyOrientationPreference, applyOrientationLayout, watchOrientationLayout } from './game/orientation';
 import { applyPlatform } from './game/platform';
 import { defaultMenuState, mountMenu } from './game/menu';
 import { createMapRenderer } from './game/createMapRenderer';
@@ -28,6 +29,9 @@ import {
 import { defenseStrength } from './game/economy';
 
 applyPlatform();
+applyOrientationLayout();
+watchOrientationLayout();
+void applyOrientationPreference();
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const menuState = defaultMenuState();
@@ -612,6 +616,10 @@ window.addEventListener('resize', () => {
   renderer.resize();
   renderer.centerOnMap(game);
   render();
+});
+
+window.addEventListener('orientationchange', () => {
+  window.dispatchEvent(new Event('resize'));
 });
 
 window.addEventListener('map-relayout', () => {
