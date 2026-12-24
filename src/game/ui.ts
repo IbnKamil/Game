@@ -24,10 +24,10 @@ function syncPortraitDock(shell: HTMLElement): void {
 }
 
 const UNIT_ICON: Record<UnitRank, string> = {
-  1: '/militia.png',
-  2: '/soldier.png',
-  3: '/specops.png',
-  4: '/t90-tank.png',
+  1: './militia.png',
+  2: './soldier.png',
+  3: './specops.png',
+  4: './t90-tank.png',
 };
 
 export function mountHud(root: HTMLElement): {
@@ -282,7 +282,7 @@ export function mountHud(root: HTMLElement): {
     html += `<div class="icon-rail" aria-label="Стройка">`;
     html += topIconBtn(
       'build:buildFarm',
-      '/farm-icon.png',
+      './farm-icon.png',
       `Ферма (${farmPrice})`,
       farmPrice,
       canAct && !!prov && prov.money >= farmPrice,
@@ -290,7 +290,7 @@ export function mountHud(root: HTMLElement): {
     );
     html += topIconBtn(
       'build:buildTower',
-      '/firepoint-icon.png',
+      './firepoint-icon.png',
       `${DEFENSE_LABEL.tower} (${TOWER_COST})`,
       TOWER_COST,
       canAct && !!prov && prov.money >= TOWER_COST,
@@ -298,7 +298,7 @@ export function mountHud(root: HTMLElement): {
     );
     html += topIconBtn(
       'build:buildStrongTower',
-      '/defense-line-icon.png',
+      './defense-line-icon.png',
       `${DEFENSE_LABEL.strongTower} (${STRONG_TOWER_COST})`,
       STRONG_TOWER_COST,
       canAct && !!prov && prov.money >= STRONG_TOWER_COST,
@@ -307,7 +307,7 @@ export function mountHud(root: HTMLElement): {
     for (const r of [1, 2, 3, 4] as const) {
       html += topIconBtn(
         `build:buildHouse${r}`,
-        `/house${r}-icon.png`,
+        `./house${r}-icon.png`,
         `${RECRUIT_LABEL[r]} (${HOUSE_COST[r]})`,
         HOUSE_COST[r],
         canAct && !!prov && prov.money >= HOUSE_COST[r],
