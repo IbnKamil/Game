@@ -93,13 +93,17 @@ npm run server
 npm run android:aab
 ```
 
-Файл: `android/app/build/outputs/bundle/release/app-release.aab`. Сейчас release собирается без ключа подписи.
+Файл: `android/app/build/outputs/bundle/release/app-release.aab`.  
+Если рядом есть `android/keystore.properties` и ключ `android/app/distrikt-upload.jks`, release-сборка подписывается этим ключом.
+
+Политика конфиденциальности: https://distrikt-online.onrender.com/privacy  
+Тексты карточки магазина: [`PLAY_MARKET.md`](PLAY_MARKET.md).
 
 Выложить приложение может только владелец аккаунта Play Console. Для публикации ещё нужны:
 
 - ключ подписи, который хранится у владельца аккаунта;
 - политика конфиденциальности: сервер получает ходы, имена государств и сообщения чата;
-- уже работающий сервер по постоянному адресу `wss://`, иначе сетевая игра в магазине не заработает.
+- сервер на тарифе без засыпания, иначе сетевая игра в магазине будет пропадать.
 
 Загрузка в Play Console и оплата аккаунта разработчика в этот репозиторий не входят.
 

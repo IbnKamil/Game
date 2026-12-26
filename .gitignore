@@ -15,3 +15,4 @@ android/.idea
 *.aab
 *.keystore
 *.jks
+android/keystore.properties

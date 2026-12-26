@@ -1,7 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientMessage, ServerMessage } from '../src/net/protocol';
 import { MatchHub, newToken } from './match';
+
+const privacyHtml = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'privacy.html'), 'utf8');
 
 const port = Number(process.env.PORT || 8787);
 const hub = new MatchHub({
@@ -13,7 +18,13 @@ const hub = new MatchHub({
 const sockets = new Map<string, WebSocket>();
 const names = new Map<string, string>();
 
-const server = createServer((_req, res) => {
+const server = createServer((req, res) => {
+  const path = req.url?.split('?')[0] ?? '/';
+  if (path === '/privacy' || path === '/privacy/') {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(privacyHtml);
+    return;
+  }
   res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
   res.end('Дистрикт: сервер сетевой игры\n');
 });

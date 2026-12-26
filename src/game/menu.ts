@@ -527,6 +527,7 @@ export function mountMenu(
           <input type="url" data-setting="baseUrl" value="${escapeAttr(modelSettings.baseUrl || DEFAULT_MODEL_SETTINGS.baseUrl)}" />
         </label>
         <p class="field-hint">Ключ хранится только на этом устройстве. Сложность «Модель» — самый сильный противник и ходит через выбранную модель.</p>
+        <p class="field-hint"><a href="https://distrikt-online.onrender.com/privacy" target="_blank" rel="noopener noreferrer">Политика конфиденциальности</a></p>
       </div>`;
   }
 
