@@ -38,6 +38,8 @@ import {
   type PlatformPreference,
 } from './platform';
 import type { AiDifficulty, GameConfig, MapShapeId, PlayerSetup } from './types';
+import type { RoomView } from '../net/protocol';
+import { loadServerUrl, saveServerUrl } from '../net/settings';
 
 export interface MenuState {
   playerCount: number;
@@ -117,11 +119,25 @@ export function mountMenu(
   root: HTMLElement,
   initial: MenuState,
   onStart: (config: GameConfig) => void,
-  options?: { onContinue?: () => void; hasSave?: () => boolean; saveNeedsNewStart?: () => boolean },
-): { show: () => void; hide: () => void; getState: () => MenuState } {
+  options?: {
+    onContinue?: () => void;
+    hasSave?: () => boolean;
+    saveNeedsNewStart?: () => boolean;
+    online?: {
+      status: () => string;
+      room: () => RoomView | null;
+      onCreate: () => void;
+      onJoin: (code: string) => void;
+      onQuick: () => void;
+      onStart: () => void;
+      onLeave: () => void;
+    };
+  },
+): { show: () => void; hide: () => void; getState: () => MenuState; refresh: () => void; showOnline: () => void } {
   const state: MenuState = structuredClone(initial);
   syncPlayers(state);
-  let tab: 'home' | 'match' | 'nations' | 'settings' = 'home';
+  let tab: 'home' | 'match' | 'nations' | 'settings' | 'online' = 'home';
+  let serverUrl = loadServerUrl();
   let modelSettings = loadModelSettings();
   let platformPref: PlatformPreference = loadPlatformPreference();
   let orientationPref: OrientationPreference = loadOrientationPreference();
@@ -279,6 +295,7 @@ export function mountMenu(
               ? `<button type="button" class="menu-home-btn" data-act="continue">Продолжить прошлую партию</button>`
               : ''
           }
+          <button type="button" class="menu-home-btn" data-tab="online">Игра по сети</button>
           <button type="button" class="menu-home-btn" data-tab="match">Партия</button>
           <button type="button" class="menu-home-btn" data-tab="nations">Государства</button>
           <button type="button" class="menu-home-btn" data-tab="settings">Настройки</button>
@@ -286,15 +303,17 @@ export function mountMenu(
         : `
         <div class="menu-tabbar">
           <button type="button" data-tab="home">Назад</button>
-          <strong>${tab === 'match' ? 'Партия' : tab === 'nations' ? 'Государства' : 'Настройки'}</strong>
+          <strong>${tab === 'match' ? 'Партия' : tab === 'nations' ? 'Государства' : tab === 'online' ? 'Игра по сети' : 'Настройки'}</strong>
         </div>
         <div class="menu-tab-body">
-          ${tab === 'match' ? matchTabHtml() : tab === 'nations' ? nationsTabHtml() : settingsTabHtml()}
+          ${tab === 'match' ? matchTabHtml() : tab === 'nations' ? nationsTabHtml() : tab === 'online' ? onlineTabHtml() : settingsTabHtml()}
         </div>
         ${
           tab === 'settings'
             ? `<button type="button" class="primary menu-start" data-act="save-settings">Сохранить</button>`
-            : `<button type="button" class="primary menu-start" data-act="start">Начать игру</button>`
+            : tab === 'online'
+              ? ''
+              : `<button type="button" class="primary menu-start" data-act="start">Начать игру</button>`
         }`;
 
     el.innerHTML = `<div class="menu-card ${tab === 'home' ? 'menu-card-home' : ''}">${body}</div>`;
@@ -425,6 +444,21 @@ export function mountMenu(
       options?.onContinue?.();
     });
 
+    el.querySelectorAll<HTMLButtonElement>('[data-online]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        persistSettingsFromForm();
+        const act = btn.dataset.online;
+        if (act === 'create') options?.online?.onCreate();
+        else if (act === 'quick') options?.online?.onQuick();
+        else if (act === 'start') options?.online?.onStart();
+        else if (act === 'leave') options?.online?.onLeave();
+        else if (act === 'join') {
+          const code = el.querySelector<HTMLInputElement>('[data-online-code]')?.value ?? '';
+          options?.online?.onJoin(code);
+        }
+      });
+    });
+
     el.querySelector('[data-act="save-settings"]')?.addEventListener('click', () => {
       persistSettingsFromForm();
       tab = 'home';
@@ -441,6 +475,10 @@ export function mountMenu(
       : 'custom';
     return `
       <div class="settings-list">
+        <label class="settings-field">
+          <span>Сервер сетевой игры</span>
+          <input type="url" data-setting="serverUrl" value="${escapeAttr(serverUrl)}" placeholder="ws://127.0.0.1:8787" />
+        </label>
         <label class="settings-field">
           <span>Версия интерфейса</span>
           <select data-setting="platform">
@@ -496,6 +534,11 @@ export function mountMenu(
     const key = el.querySelector<HTMLInputElement>('[data-setting="apiKey"]');
     const model = el.querySelector<HTMLInputElement>('[data-setting="model"]');
     const base = el.querySelector<HTMLInputElement>('[data-setting="baseUrl"]');
+    const serverInput = el.querySelector<HTMLInputElement>('[data-setting="serverUrl"]');
+    if (serverInput) {
+      serverUrl = serverInput.value.trim() || serverUrl;
+      saveServerUrl(serverUrl);
+    }
     const platform = el.querySelector<HTMLSelectElement>('[data-setting="platform"]');
     if (platform) {
       platformPref = platform.value as PlatformPreference;
@@ -529,11 +572,44 @@ export function mountMenu(
     el.hidden = true;
   }
 
+  function onlineTabHtml(): string {
+    const room = options?.online?.room() ?? null;
+    const status = options?.online?.status() ?? '';
+    if (!room) {
+      return `
+        <p class="menu-lead">${status || 'Создайте комнату, войдите по коду или найдите соперника.'}</p>
+        <label class="settings-field"><span>Код комнаты</span><input type="text" data-online-code maxlength="8" placeholder="ABCDE" /></label>
+        <div class="menu-home">
+          <button type="button" class="primary menu-start" data-online="create">Создать комнату</button>
+          <button type="button" class="menu-home-btn" data-online="join">Войти по коду</button>
+          <button type="button" class="menu-home-btn" data-online="quick">Быстрый поиск</button>
+        </div>
+        <p class="field-hint">Карта и число государств берутся из вкладки «Партия». Адрес сервера — в настройках.</p>`;
+    }
+    const seats = room.seats
+      .map((seat) => `<li>${seat.name}${seat.host ? ' · создатель' : ''}${seat.occupied ? '' : ' · свободно'}${seat.connected ? '' : seat.occupied ? ' · нет связи' : ''}</li>`)
+      .join('');
+    return `
+      <p class="menu-lead">Код комнаты: <b>${room.code}</b></p>
+      <ul class="players">${seats}</ul>
+      <p class="field-hint">${status}</p>
+      <div class="menu-home">
+        ${room.host && !room.started ? `<button type="button" class="primary menu-start" data-online="start">Начать партию</button>` : ''}
+        <button type="button" class="menu-home-btn" data-online="leave">Выйти из комнаты</button>
+      </div>`;
+  }
+
   render();
   return {
     show,
     hide,
     getState: () => structuredClone(state),
+    refresh: () => render(),
+    showOnline: () => {
+      tab = 'online';
+      el.hidden = false;
+      render();
+    },
   };
 }
 

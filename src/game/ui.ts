@@ -36,7 +36,7 @@ export function mountHud(root: HTMLElement): {
   root: HTMLElement;
   shell: HTMLElement;
   panel: HTMLElement;
-  update: (game: Game) => void;
+  update: (game: Game, localPlayerId?: number | null) => void;
   setVisible: (visible: boolean) => void;
   on: (handlers: HudHandlers) => void;
 } {
@@ -98,6 +98,7 @@ export function mountHud(root: HTMLElement): {
   const panel = shell.querySelector('#sidebar') as HTMLElement;
   const handlers: HudHandlers = {};
   let lastTopbarH = 0;
+  let hudLocalId: number | null = null;
 
   shell.addEventListener('click', (e) => {
     const t = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
@@ -126,13 +127,15 @@ export function mountHud(root: HTMLElement): {
     }
   });
 
-  function update(game: Game): void {
+  function update(game: Game, localPlayerId: number | null = null): void {
+    hudLocalId = localPlayerId;
     const status = shell.querySelector('#statusLine')!;
     const player = game.currentPlayer();
+    const myTurn = hudLocalId == null ? player.isHuman : player.id === hudLocalId;
     status.innerHTML = `
       <span class="pill" style="--c:${player.color}">${player.name}</span>
       <span class="turn-num">Ход ${game.turn}</span>
-      <span class="muted turn-who">${player.isHuman ? 'ваш ход' : 'ход ИИ'}</span>
+      <span class="muted turn-who">${myTurn ? 'ваш ход' : player.isHuman ? 'ход соперника' : 'ход ИИ'}</span>
     `;
 
     const toast = shell.querySelector('#toast') as HTMLElement;
@@ -161,7 +164,7 @@ export function mountHud(root: HTMLElement): {
     updateCommandStrip(game);
 
     const sel = game.ui.selectedKey ? game.cells[game.ui.selectedKey] : null;
-    const human = game.currentPlayer().isHuman && !game.winnerId;
+    const human = (hudLocalId == null ? game.currentPlayer().isHuman : game.currentPlayerId === hudLocalId) && !game.winnerId;
     const prov = game.selectedProvince();
     const ownProv = !!(prov && prov.owner === game.currentPlayerId);
 
@@ -232,7 +235,8 @@ export function mountHud(root: HTMLElement): {
     panel.innerHTML = html;
 
     const endBtn = shell.querySelector('.end-turn-fab') as HTMLButtonElement;
-    endBtn.disabled = !game.currentPlayer().isHuman || !!game.winnerId;
+    endBtn.disabled =
+      !(hudLocalId == null ? game.currentPlayer().isHuman : game.currentPlayerId === hudLocalId) || !!game.winnerId;
 
     const topbar = shell.querySelector('.topbar') as HTMLElement;
     const h = topbar.offsetHeight;
@@ -249,7 +253,8 @@ export function mountHud(root: HTMLElement): {
     const scroll = strip.scrollLeft;
     const prov = game.selectedProvince();
     const ownProv = !!(prov && prov.owner === game.currentPlayerId);
-    const human = game.currentPlayer().isHuman && !game.winnerId;
+    const human =
+      (hudLocalId == null ? game.currentPlayer().isHuman : game.currentPlayerId === hudLocalId) && !game.winnerId;
     const canAct = human && ownProv && !!prov;
 
     let money = '—';
@@ -359,7 +364,7 @@ export function mountHud(root: HTMLElement): {
 
     const rank = houseRankFromKind(cell!.building!)!;
     const prov = game.getProvince(key!);
-    const human = game.currentPlayer().isHuman;
+    const human = hudLocalId == null ? game.currentPlayer().isHuman : game.currentPlayerId === hudLocalId;
     const name = RECRUIT_LABEL[rank];
     const unitName = UNIT_LABEL[rank];
     const cost = UNIT_COST[rank];
