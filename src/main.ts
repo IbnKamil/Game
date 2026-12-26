@@ -11,7 +11,10 @@ import { clearMatch, hasSavedMatch, loadMatch, saveMatch, savedMatchUsesCurrentR
 import { addDiplomacyMessage, exportDiplomacy, listDiplomacy, resetDiplomacy } from './game/diplomacy';
 import { applyOrientationPreference, applyOrientationLayout, watchOrientationLayout } from './game/orientation';
 import { applyPlatform } from './game/platform';
-import { defaultMenuState, mountMenu } from './game/menu';
+import { defaultMenuState, menuToConfig, mountMenu } from './game/menu';
+import { OnlineClient } from './net/client';
+import type { MatchStateView, NetAction, RoomView } from './net/protocol';
+import { loadOnlineSession, loadServerUrl } from './net/settings';
 import { createMapRenderer } from './game/createMapRenderer';
 import type { MapRenderer } from './game/mapRenderer';
 import { preloadUnitSprites } from './game/sprites';
@@ -42,6 +45,11 @@ let renderer: MapRenderer | null = null;
 let viewport: HTMLElement | null = null;
 let aiEpoch = 0;
 const aiTimers = new Set<number>();
+const onlineClient = new OnlineClient();
+let onlineRoom: RoomView | null = null;
+let onlinePlayerId: number | null = null;
+let onlineStatus = '';
+let onlineMatch = false;
 
 const menu = mountMenu(
   app,
@@ -53,10 +61,123 @@ const menu = mountMenu(
     hasSave: () => hasSavedMatch(),
     saveNeedsNewStart: () => hasSavedMatch() && !savedMatchUsesCurrentRules(loadMatch()),
     onContinue: () => resumeSavedGame(),
+    online: {
+      status: () => onlineStatus,
+      room: () => onlineRoom,
+      onCreate: () => void enterOnline('create'),
+      onJoin: (code) => void enterOnline('join', code),
+      onQuick: () => void enterOnline('quick'),
+      onStart: () => onlineClient.startMatch(),
+      onLeave: () => {
+        leaveOnline();
+        menu.showOnline();
+      },
+    },
   },
 );
 
+async function enterOnline(mode: 'create' | 'join' | 'quick', code = ''): Promise<void> {
+  const state = menu.getState();
+  const config = menuToConfig(state);
+  onlineStatus = 'Подключение…';
+  menu.refresh();
+  try {
+    if (!onlineClient.connected) {
+      await onlineClient.connect(loadServerUrl(), '', onlineHandlers());
+    }
+    if (mode === 'create') onlineClient.createRoom(config);
+    else if (mode === 'join') onlineClient.joinRoom(code);
+    else onlineClient.quickMatch(config);
+  } catch (err) {
+    onlineStatus = err instanceof Error ? err.message : 'Сервер недоступен.';
+    menu.showOnline();
+  }
+}
+
+function onlineHandlers() {
+  return {
+    onRoom: (room: RoomView) => {
+      onlineRoom = room;
+      onlinePlayerId = room.playerId;
+      onlineStatus = room.started ? '' : 'Ожидание игроков.';
+      if (!room.started) menu.showOnline();
+    },
+    onState: (state: MatchStateView) => applyOnlineState(state),
+    onError: (message: string) => {
+      onlineStatus = message;
+      if (!onlineMatch) menu.showOnline();
+      else if (game) {
+        game.message = message;
+        render();
+      }
+    },
+    onLeft: () => {
+      onlineRoom = null;
+      onlineMatch = false;
+      onlinePlayerId = null;
+      onlineStatus = '';
+      menu.showOnline();
+    },
+    onClose: () => {
+      if (!onlineMatch && !onlineRoom) return;
+      onlineStatus = 'Связь потеряна. Пробуем вернуться…';
+      const saved = loadOnlineSession();
+      if (!saved) return;
+      window.setTimeout(() => {
+        void onlineClient.connect(saved.url, saved.name, onlineHandlers(), saved.token).catch(() => {
+          onlineStatus = 'Сервер недоступен.';
+          if (!onlineMatch) menu.showOnline();
+        });
+      }, 800);
+    },
+  };
+}
+
+function applyOnlineState(state: MatchStateView): void {
+  onlineMatch = true;
+  onlinePlayerId = state.playerId;
+  resetDiplomacy(state.diplomacy);
+  const saved = {
+    snapshot: state.snapshot,
+    rngState: state.rngState,
+    checkpoint: null,
+    ui: { selectedKey: null, mode: 'none' as const, hoverKey: null },
+  };
+  if (!renderer || !game) {
+    stopAi();
+    menu.hide();
+    hud.setVisible(true);
+    game = new Game(state.config, saved);
+    openMatch();
+    return;
+  }
+  game.restore(state.snapshot);
+  renderer?.invalidateMapCache();
+  render();
+}
+
+function leaveOnline(): void {
+  onlineClient.leave();
+  onlineClient.close();
+  onlineRoom = null;
+  onlineMatch = false;
+  onlinePlayerId = null;
+  onlineStatus = '';
+}
+
+async function resumeOnlineSession(): Promise<boolean> {
+  const saved = loadOnlineSession();
+  if (!saved) return false;
+  try {
+    await onlineClient.connect(saved.url, saved.name, onlineHandlers(), saved.token);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function startGame(config: GameConfig): void {
+  leaveOnline();
   stopAi();
   menu.hide();
   hud.setVisible(true);
@@ -97,8 +218,24 @@ function openMatch(): void {
   scheduleAi();
 }
 
+function localPlayerId(): number | null {
+  if (!game) return null;
+  if (onlineMatch) return onlinePlayerId;
+  return game.players.find((p) => p.isHuman)?.id ?? null;
+}
+
+function canControl(): boolean {
+  if (!game || game.winnerId) return false;
+  if (!onlineMatch) return game.currentPlayer().isHuman;
+  return onlinePlayerId != null && game.currentPlayerId === onlinePlayerId;
+}
+
+function sendOnline(action: NetAction): void {
+  onlineClient.act(action);
+}
+
 function persistMatch(): void {
-  if (!game) return;
+  if (!game || onlineMatch) return;
   if (game.winnerId) {
     clearMatch();
     return;
@@ -111,6 +248,7 @@ function persistMatch(): void {
 }
 
 function backToMenu(): void {
+  if (onlineMatch || onlineRoom) leaveOnline();
   persistMatch();
   stopAi();
   renderer?.dispose?.();
@@ -133,7 +271,7 @@ function paintOverlay(): void {
 
 function render(): void {
   paint();
-  if (game) hud.update(game);
+  if (game) hud.update(game, onlineMatch ? onlinePlayerId : null);
   refreshChat();
   persistMatch();
 }
@@ -143,7 +281,8 @@ function refreshChat(): void {
   const log = document.querySelector('#chatLog');
   const target = document.querySelector('#chatTarget') as HTMLSelectElement | null;
   if (!log || !target) return;
-  const human = game.players.find((p) => p.isHuman);
+  const localId = localPlayerId();
+  const human = game.players.find((p) => p.id === localId);
   const names = new Map(game.players.map((p) => [p.id, p.name]));
   const rows = listDiplomacy().filter((m) => !human || m.from === human.id || m.to === human.id);
   log.innerHTML = rows.length
@@ -153,7 +292,7 @@ function refreshChat(): void {
             `<div class="chat-line"><b>${names.get(m.from) ?? m.from}</b> → ${names.get(m.to) ?? m.to}: ${escapeHtml(m.text)}</div>`,
         )
         .join('')
-    : '<div class="chat-line">Пока нет сообщений. ИИ может написать вам сам.</div>';
+    : `<div class="chat-line">${onlineMatch ? 'Пока нет сообщений.' : 'Пока нет сообщений. ИИ может написать вам сам.'}</div>`;
   const current = target.value;
   target.innerHTML = game.players
     .filter((p) => p.alive && (!human || p.id !== human.id))
@@ -186,7 +325,7 @@ async function scheduleAi(): Promise<void> {
   for (const id of aiTimers) window.clearTimeout(id);
   aiTimers.clear();
   const epoch = ++aiEpoch;
-  if (!game || game.winnerId) return;
+  if (!game || game.winnerId || onlineMatch) return;
 
   while (game && !game.winnerId && epoch === aiEpoch) {
     const player = game.currentPlayer();
@@ -231,7 +370,11 @@ async function scheduleAi(): Promise<void> {
 }
 
 function endTurnFlow(): void {
-  if (!game || !game.currentPlayer().isHuman || game.winnerId) return;
+  if (!game || !canControl()) return;
+  if (onlineMatch) {
+    sendOnline({ type: 'endTurn' });
+    return;
+  }
   game.endTurn();
   render();
   void scheduleAi();
@@ -270,6 +413,10 @@ function recruitFromProvince(rank: UnitRank): void {
     game.message = `Нет свободного здания для вызова: ${UNIT_LABEL[rank]}.`;
     return;
   }
+  if (onlineMatch) {
+    sendOnline({ type: 'summon', key });
+    return;
+  }
   game.ui.mode = 'none';
   game.selectHex(key);
   game.summonFromHouse();
@@ -279,8 +426,8 @@ function recruitFromProvince(rank: UnitRank): void {
 hud.on({
   endTurn: endTurnFlow,
   undo: () => {
-    if (!game?.currentPlayer().isHuman) return;
-    game.undo();
+    if (!canControl() || onlineMatch) return;
+    game!.undo();
     renderer?.invalidateMapCache();
     render();
   },
@@ -292,18 +439,30 @@ hud.on({
   },
   sendChat: () => {
     if (!game) return;
-    const human = game.players.find((p) => p.isHuman && p.alive);
+    const localId = localPlayerId();
+    const human = game.players.find((p) => p.id === localId && p.alive);
     const target = document.querySelector('#chatTarget') as HTMLSelectElement | null;
     const input = document.querySelector('#chatInput') as HTMLInputElement | null;
     if (!human || !target || !input) return;
     const to = Number(target.value);
+    if (onlineMatch) {
+      sendOnline({ type: 'chat', to, text: input.value });
+      input.value = '';
+      return;
+    }
     if (!addDiplomacyMessage(game.turn, human.id, to, input.value, 'reply')) return;
     input.value = '';
     refreshChat();
     persistMatch();
   },
   summon: () => {
-    game?.summonFromHouse();
+    if (!game || !canControl()) return;
+    if (onlineMatch) {
+      const key = game.ui.selectedKey;
+      if (key) sendOnline({ type: 'summon', key });
+      return;
+    }
+    game.summonFromHouse();
     render();
   },
   closeSummon: () => {
@@ -317,19 +476,31 @@ hud.on({
     hud.update(game!);
   },
   recruit: (rank) => {
-    if (!game?.currentPlayer().isHuman || game.winnerId) return;
+    if (!game || !canControl()) return;
+    if (onlineMatch) {
+      recruitFromProvince(rank);
+      return;
+    }
     recruitFromProvince(rank);
     render();
   },
   sendMoney: (allyId, amount) => {
-    if (!game?.currentPlayer().isHuman || game.winnerId) return;
+    if (!game || !canControl()) return;
+    if (onlineMatch) {
+      sendOnline({ type: 'transfer', allyId, amount });
+      return;
+    }
     game.sendMoneyToAlly(allyId, amount);
     render();
   },
   giftUnit: (allyId) => {
-    if (!game?.currentPlayer().isHuman || game.winnerId) return;
+    if (!game || !canControl()) return;
     const key = game.ui.selectedKey;
     if (!key) return;
+    if (onlineMatch) {
+      sendOnline({ type: 'gift', key, allyId });
+      return;
+    }
     game.giftUnit(key, allyId);
     render();
   },
@@ -358,10 +529,21 @@ let pinchMidY = 0;
 const TAP_SLOP = 14;
 
 function selectAt(vp: HTMLElement, clientX: number, clientY: number): void {
-  if (!game || !renderer || !game.currentPlayer().isHuman || game.winnerId) return;
+  if (!game || !renderer || !canControl()) return;
   const rect = mapPointerRect(vp);
   const { q, r } = renderer.screenToHex(clientX - rect.left, clientY - rect.top);
   const key = cellKey(q, r);
+  if (onlineMatch && game.cells[key]) {
+    const mode = game.ui.mode;
+    if (mode.startsWith('build')) {
+      sendOnline({ type: 'build', key, mode });
+      return;
+    }
+    if (mode === 'unit' && game.ui.selectedKey) {
+      sendOnline({ type: 'move', from: game.ui.selectedKey, to: key });
+      return;
+    }
+  }
   if (!game.cells[key]) game.clearSelection();
   else game.selectHex(key);
   tooltipX = clientX - rect.left;
@@ -392,7 +574,7 @@ function scheduleHud(): void {
   hudRaf = window.requestAnimationFrame(() => {
     hudRaf = 0;
     if (game) {
-      hud.update(game);
+      hud.update(game, onlineMatch ? onlinePlayerId : null);
       refreshChat();
       persistMatch();
     }
@@ -465,7 +647,7 @@ function bindViewport(vp: HTMLElement): void {
       ignoreNextClick = false;
       return;
     }
-    if (!game || !renderer || !game.currentPlayer().isHuman || game.winnerId) return;
+    if (!game || !renderer || !canControl()) return;
     if (panMoved) {
       panMoved = false;
       return;
@@ -638,7 +820,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key === 'z' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
-    if (!game.currentPlayer().isHuman) return;
+    if (!canControl() || onlineMatch) return;
     game.undo();
     renderer?.invalidateMapCache();
     render();
@@ -668,7 +850,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') renderer?.panBy(-panStep, 0);
 
   // Building hotkeys (require selected own province — setBuildMode checks)
-  if (game.currentPlayer().isHuman && !game.winnerId) {
+  if (canControl()) {
     const buildHotkeys: Record<string, SelectionMode> = {
       '1': 'buildFarm',
       '2': 'buildTower',
@@ -762,5 +944,8 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', persistOnHide);
 window.addEventListener('freeze', persistOnHide);
 
-if (savedMatchUsesCurrentRules(loadMatch())) resumeSavedGame();
+if (loadOnlineSession()) {
+  menu.show();
+  void resumeOnlineSession();
+} else if (savedMatchUsesCurrentRules(loadMatch())) resumeSavedGame();
 else menu.show();
