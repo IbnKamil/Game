@@ -477,7 +477,7 @@ export function mountMenu(
       <div class="settings-list">
         <label class="settings-field">
           <span>Сервер сетевой игры</span>
-          <input type="url" data-setting="serverUrl" value="${escapeAttr(serverUrl)}" placeholder="ws://127.0.0.1:8787" />
+          <input type="url" data-setting="serverUrl" value="${escapeAttr(serverUrl)}" placeholder="wss://distrikt-online.onrender.com" />
         </label>
         <label class="settings-field">
           <span>Версия интерфейса</span>

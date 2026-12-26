@@ -1,7 +1,7 @@
 import type { GameConfig, GameSnapshot, SelectionMode } from '../game/types';
 import type { DiplomacyMessage } from '../game/diplomacy';
 
-export const DEFAULT_SERVER_URL = 'ws://127.0.0.1:8787';
+export const DEFAULT_SERVER_URL = 'wss://distrikt-online.onrender.com';
 export const RECONNECT_GRACE_MS = 45_000;
 
 export type NetAction =
